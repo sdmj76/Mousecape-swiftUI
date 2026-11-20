@@ -8,7 +8,6 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 #import "../mousecloak/listen.h"
-#import "../mousecloak/MCLogger.h"
 #import "../mousecloak/MCPrefs.h"
 #import "../mousecloak/restore.h"
 #import "../mousecloak/CGSInternal/CGSCursor.h"
@@ -45,11 +44,4 @@ const char* MCPrefsGetLastAppliedCapePath(void) {
 void ResetCursorsToDefault(void) {
     // Use the same function as main app
     resetAllCursors();
-}
-
-// Simple logging wrapper for Swift (non-variadic)
-void HelperLog(const char* message) {
-    if (message) {
-        MCLoggerWrite("%s\n", message);
-    }
 }

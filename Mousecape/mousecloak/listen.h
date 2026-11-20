@@ -15,7 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 extern NSString * _Nullable appliedCapePathForUser(NSString *user);
 extern void listener(void);
-extern void startSessionMonitor(void);
+extern const char *startSessionMonitor(void);
 
 NS_ASSUME_NONNULL_END
 

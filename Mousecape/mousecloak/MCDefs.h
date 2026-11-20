@@ -12,14 +12,10 @@
 #import <AppKit/AppKit.h>
 #import "MCLogger.h"
 
-// In DEBUG mode, use file logging; in Release mode, use stdout only
-#ifdef DEBUG
-    #define MMOut(format, ...) MCLoggerWrite(format, ## __VA_ARGS__)
-    #define MMLog(format, ...) MCLoggerWrite(format, ## __VA_ARGS__)
-#else
-    #define MMOut(format, ...) fprintf(stdout, format, ## __VA_ARGS__)
-    #define MMLog(format, ...) MMOut(format "\n", ## __VA_ARGS__)
-#endif
+#define MMOut(format, ...) fprintf(stdout, format, ## __VA_ARGS__)
+#define MMLog(format, ...) do { \
+    if (MCLoggerShouldLog()) MCLoggerWrite(format, ## __VA_ARGS__); \
+} while (0)
 
 #import "CGSCursor.h"
 #import "CGSAccessibility.h"
@@ -49,7 +45,7 @@ typedef NS_ENUM(NSInteger, MCErrorCode) {
     MCErrorMultipleCursorIdentifiersCode = -101,
 
     // Validation errors
-    MCErrorFrameCountExceededCode = -200,    // Frame count exceeds 24
+    MCErrorFrameCountExceededCode = -200,    // Frame count exceeds the stored animation limit
     MCErrorHotspotOutOfBoundsCode = -201     // Hotspot position out of cursor bounds
 };
 
@@ -57,7 +53,7 @@ typedef NS_ENUM(NSInteger, MCErrorCode) {
 extern const CGFloat   MCMaxHotspotValue;  // Maximum hotspot coordinate value (31.99)
 
 // Cursor import limits
-extern const NSUInteger MCMaxFrameCount;   // Maximum animation frame count (24)
+extern const NSUInteger MCMaxFrameCount;   // Maximum stored animation frame count (512; >24 needs the native bridge)
 extern const NSInteger  MCMaxImportSize;   // Maximum import image size in pixels (512)
 
 extern const CGFloat   MCCursorCreatorVersion;

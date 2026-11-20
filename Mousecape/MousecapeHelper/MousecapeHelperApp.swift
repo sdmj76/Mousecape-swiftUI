@@ -68,29 +68,35 @@ struct MousecapeHelperApp: App {
 // MARK: - App Delegate
 
 class HelperAppDelegate: NSObject, NSApplicationDelegate {
+    private var sessionMonitorStatus = "not-started"
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Initialize logging
-        #if DEBUG
-        MCLoggerInit()
-        #endif
+        MCLoggerStart()
         debugLog("MousecapeHelper started")
 
         // Single instance check — exit if another Helper is already running
         let myPID = ProcessInfo.processInfo.processIdentifier
         let myBundleID = Bundle.main.bundleIdentifier ?? "com.sdmj76.MousecapeHelper"
         let runningApps = NSWorkspace.shared.runningApplications
-        let duplicate = runningApps.contains { app in
+        let duplicate = runningApps.first { app in
             app.bundleIdentifier == myBundleID && app.processIdentifier != myPID
         }
-        if duplicate {
-            debugLog("Another Helper instance is already running, exiting")
+        if let duplicate {
+            debugLog("Helper startup | status=duplicate existing_pid=\(duplicate.processIdentifier)")
             NSApp.terminate(nil)
             return
         }
 
         // Start session monitoring to keep cursors persistent
-        startSessionMonitor()
-        debugLog("Session monitor started")
+        sessionMonitorStatus = String(cString: startSessionMonitor())
+        debugLog("Helper startup | session_monitor=\(sessionMonitorStatus)")
+
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleDebugModeChanged),
+            name: NSNotification.Name("com.sdmj76.Mousecape.debugModeChanged"),
+            object: nil
+        )
 
         // Listen for menu bar visibility changes from main app
         DistributedNotificationCenter.default().addObserver(
@@ -101,6 +107,14 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    @objc private func handleDebugModeChanged() {
+        // The shared logger's observer updates its enabled state on the main queue.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            debugLog("Helper diagnostics | session_monitor=\(sessionMonitorStatus)")
+        }
+    }
+
     @objc private func handleMenuBarVisibilityChanged() {
         DispatchQueue.main.async {
             MenuBarState.shared.updateFromPreferences()
@@ -109,8 +123,6 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         debugLog("MousecapeHelper terminating")
-        #if DEBUG
         MCLoggerClose()
-        #endif
     }
 }

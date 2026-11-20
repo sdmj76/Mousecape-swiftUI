@@ -30,7 +30,8 @@ NSString *MCErrorDomain = @"com.sdmj76.mousecape.error";
 const CGFloat   MCMaxHotspotValue                    = 31.99;
 
 // Cursor import limits
-const NSUInteger MCMaxFrameCount                     = 24;
+// Personal native full-frame adaptation: preserve long source animations.
+const NSUInteger MCMaxFrameCount                     = 512;
 const NSInteger  MCMaxImportSize                     = 512;
 
 const CGFloat   MCCursorCreatorVersion               = 2.0;
@@ -327,14 +328,16 @@ void MCEnumerateAllCursorIdentifiers(void (NS_NOESCAPE ^block)(NSString *identif
 CGImageRef _Nullable MCDownsampleSpriteSheetImage(CGImageRef spriteSheet, NSUInteger fromCount, NSUInteger toCount) {
     size_t width = CGImageGetWidth(spriteSheet);
     size_t totalHeight = CGImageGetHeight(spriteSheet);
+    if (toCount < 2 || fromCount < toCount || totalHeight < fromCount || totalHeight % fromCount != 0) return NULL;
     size_t frameHeight = totalHeight / fromCount;
     size_t newTotalHeight = frameHeight * toCount;
 
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!colorSpace) return NULL;
     CGContextRef ctx = CGBitmapContextCreate(NULL, width, newTotalHeight,
-                                              CGImageGetBitsPerComponent(spriteSheet),
-                                              0,  // let system calculate optimal row alignment
-                                              CGImageGetColorSpace(spriteSheet),
-                                              CGImageGetBitmapInfo(spriteSheet));
+                                             8, 0, colorSpace,
+                                             (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(colorSpace);
     if (!ctx) return NULL;
 
     // Uniform sampling: keep first and last frames, evenly sample in between
@@ -346,11 +349,13 @@ CGImageRef _Nullable MCDownsampleSpriteSheetImage(CGImageRef spriteSheet, NSUInt
 
         CGRect cropRect = CGRectMake(0, sourceIndex * frameHeight, width, frameHeight);
         CGImageRef frame = CGImageCreateWithImageInRect(spriteSheet, cropRect);
-        if (frame) {
-            CGRect dstRect = CGRectMake(0, i * frameHeight, width, frameHeight);
-            CGContextDrawImage(ctx, dstRect, frame);
-            CGImageRelease(frame);
+        if (!frame) {
+            CGContextRelease(ctx);
+            return NULL;
         }
+        CGRect dstRect = CGRectMake(0, (toCount - 1 - i) * frameHeight, width, frameHeight);
+        CGContextDrawImage(ctx, dstRect, frame);
+        CGImageRelease(frame);
     }
 
     CGImageRef result = CGBitmapContextCreateImage(ctx);

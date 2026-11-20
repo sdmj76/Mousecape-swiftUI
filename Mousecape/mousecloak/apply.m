@@ -12,6 +12,9 @@
 #import "MCPrefs.h"
 #import "NSBitmapImageRep+ColorSpace.h"
 #import "MCDefs.h"
+#import "AdaptiveCursorIPC/AdaptiveCursorIPC.h"
+
+static const NSUInteger systemCursorFrameLimit = 24;
 
 // Helper function to check if cursor type should be mirrored in left-hand mode
 static BOOL shouldMirrorCursorType(NSString *identifier) {
@@ -43,20 +46,19 @@ static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDu
     MMLog("  Frames: %lu, Duration: %.4f sec", (unsigned long)frameCount, frameDuration);
     MMLog("  Images array count: %lu", (unsigned long)[images count]);
 
-#ifdef DEBUG
-    // Log detailed image info in DEBUG mode
-    for (NSUInteger i = 0; i < images.count; i++) {
-        CGImageRef img = (__bridge CGImageRef)images[i];
-        if (img) {
-            MMLog("    Image[%lu]: %zux%zu pixels, %zu bpc, %zu bpp",
-                  (unsigned long)i,
-                  CGImageGetWidth(img),
-                  CGImageGetHeight(img),
-                  CGImageGetBitsPerComponent(img),
-                  CGImageGetBitsPerPixel(img));
+    if (MCLoggerIsEnabled()) {
+        for (NSUInteger i = 0; i < images.count; i++) {
+            CGImageRef img = (__bridge CGImageRef)images[i];
+            if (img) {
+                MMLog("    Image[%lu]: %zux%zu pixels, %zu bpc, %zu bpp",
+                      (unsigned long)i,
+                      CGImageGetWidth(img),
+                      CGImageGetHeight(img),
+                      CGImageGetBitsPerComponent(img),
+                      CGImageGetBitsPerPixel(img));
+            }
         }
     }
-#endif
 
     // Validate and clamp hot spot to valid range to prevent CGError=1000
     // The hot spot coordinates must be within cursor dimensions (0 <= hotSpot < MCMaxHotspotValue)
@@ -80,21 +82,46 @@ static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDu
         MMLog(YELLOW "  Hot spot was out of bounds, clamped to (%.1f, %.1f)" RESET, hotSpot.x, hotSpot.y);
     }
 
-    MMLog("  Calling CGSRegisterCursorWithImages...");
+    // The system wrapper rejects >24 frames before sending the data to WindowServer.
+    // Preserve the legacy path for short animations; the full-frame path requires successful registration and readback.
+    BOOL useNativeIPC = frameCount > systemCursorFrameLimit;
+    const char *registrationPath = useNativeIPC ? "native-full-frame" : "CoreGraphics";
+    NSTimeInterval startedAt = NSProcessInfo.processInfo.systemUptime;
+    MMLog("Cursor registration | status=begin path=%s cursor=%s frames=%lu interval=%.9f",
+          registrationPath, cursorName, (unsigned long)frameCount, frameDuration);
 
-    CGError err = CGSRegisterCursorWithImages(cid,
-                                              cursorName,
-                                              true,
-                                              true,
-                                              size,
-                                              hotSpot,
-                                              frameCount,
-                                              frameDuration,
-                                              (__bridge CFArrayRef)images,
-                                              &seed);
+    CGError err;
+    if (useNativeIPC) {
+        err = MCIPCRegister(cid, cursorName, true, true, size, hotSpot,
+                                   frameCount, frameDuration, images, &seed);
+    } else {
+        err = CGSRegisterCursorWithImages(cid, cursorName, true, true, size, hotSpot,
+                                         frameCount, frameDuration,
+                                         (__bridge CFArrayRef)images, &seed);
+    }
 
-    MMLog("  Result: %s (CGError=%d, seed=%d)",
-          (err == kCGErrorSuccess) ? "SUCCESS" : "FAILED", err, seed);
+    MMLog("Cursor registration | path=%s cursor=%s status=%s CGError=%d seed=%d elapsed_ms=%.1f",
+          registrationPath, cursorName, err == kCGErrorSuccess ? "success" : "failed", err, seed,
+          (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
+    if (err == kCGErrorSuccess && MCLoggerIsEnabled() &&
+        ([name isEqualToString:@"com.apple.coregraphics.Arrow"] || [name isEqualToString:@"com.apple.coregraphics.IBeam"])) {
+        CGSize actualSize;
+        CGPoint actualHotSpot;
+        NSUInteger actualFrames = 0;
+        CGFloat actualInterval = 0;
+        CFArrayRef actualImages = NULL;
+        MMLog("WindowServer readback | cursor=%s status=begin", cursorName);
+        CGError readError = CGSCopyRegisteredCursorImages(cid, cursorName, &actualSize, &actualHotSpot,
+                                                          &actualFrames, &actualInterval, &actualImages);
+        if (readError == kCGErrorSuccess) {
+            MMLog("WindowServer readback | cursor=%s status=%s expected_frames=%lu actual_frames=%lu expected_interval=%.9f actual_interval=%.9f",
+                  cursorName, actualFrames == frameCount && fabs(actualInterval - frameDuration) < 1e-5 ? "match" : "mismatch",
+                  (unsigned long)frameCount, (unsigned long)actualFrames, frameDuration, actualInterval);
+        } else {
+            MMLog("WindowServer readback | cursor=%s status=failed CGError=%d", cursorName, readError);
+        }
+        if (actualImages) CFRelease(actualImages);
+    }
 
     return (err == kCGErrorSuccess);
 }
@@ -106,6 +133,24 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
     if (frameCount > MCMaxFrameCount || frameCount < 1) {
         MMLog(BOLD RED "Frame count of %s out of range [1...%lu]", ident.UTF8String, (unsigned long)MCMaxFrameCount);
         return NO;
+    }
+
+    if (frameCount > systemCursorFrameLimit && !MCIPCSupportsLongAnimations()) {
+        MMLog("Full-frame fallback | cursor=%s status=begin reason=%s stored_frames=%lu target_frames=%lu",
+              ident.UTF8String, MCIPCRegistrationStatus(NO).UTF8String, (unsigned long)frameCount, (unsigned long)systemCursorFrameLimit);
+        NSMutableArray *reducedImages = [NSMutableArray arrayWithCapacity:images.count];
+        for (id image in images) {
+            CGImageRef reduced = MCDownsampleSpriteSheetImage((__bridge CGImageRef)image, frameCount, systemCursorFrameLimit);
+            if (!reduced) {
+                MMLog("Full-frame fallback | cursor=%s status=failed stage=downsample rep=%lu",
+                      ident.UTF8String, (unsigned long)reducedImages.count);
+                return NO;
+            }
+            [reducedImages addObject:CFBridgingRelease(reduced)];
+        }
+        frameDuration *= (CGFloat)frameCount / systemCursorFrameLimit;
+        frameCount = systemCursorFrameLimit;
+        images = reducedImages;
     }
 
     // Special handling for Arrow on newer macOS where the underlying name may have changed.
@@ -327,7 +372,10 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
 
         MMLog("--- Applying cursors ---");
 
+        BOOL preparedLongAnimations = NO;
         NSUInteger successCount = 0;
+        NSUInteger fullFrameCount = 0;
+        NSUInteger fallbackCount = 0;
         NSUInteger skippedCount = 0;
         NSUInteger failedCount = 0;
 
@@ -343,12 +391,23 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
                 continue;
             }
 
+            BOOL longAnimation = animateOnApply &&
+                [cape[MCCursorDictionaryFrameCountKey] unsignedIntegerValue] > systemCursorFrameLimit;
+            if (longAnimation && !preparedLongAnimations) {
+                MCIPCPrepareForLongAnimations();
+                preparedLongAnimations = YES;
+            }
+
             BOOL success = applyCapeForIdentifier(cape, key, NO, animateOnApply);
             if (!success) {
                 MMLog(YELLOW "  Failed to apply cursor %s - continuing with remaining cursors..." RESET, key.UTF8String);
                 failedCount++;
             } else {
                 successCount++;
+                if (longAnimation) {
+                    if (MCIPCSupportsLongAnimations()) fullFrameCount++;
+                    else fallbackCount++;
+                }
             }
         }
 
@@ -357,6 +416,7 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
         MMLog("  Successfully applied: %lu", (unsigned long)successCount);
         MMLog("  Skipped (no images): %lu", (unsigned long)skippedCount);
         MMLog("  Failed: %lu", (unsigned long)failedCount);
+        MMLog("  Long animations applied: native=%lu fallback=%lu", (unsigned long)fullFrameCount, (unsigned long)fallbackCount);
 
         // Consider the cape application successful if at least one cursor was applied
         if (successCount == 0) {

@@ -54,6 +54,33 @@ NSString *appliedCapePathForUser(NSString *user) {
     return capePath;
 }
 
+static void reapplySavedCape(const char *trigger, NSString *user) {
+    NSTimeInterval startedAt = NSProcessInfo.processInfo.systemUptime;
+    MMLog("Session reapply | trigger=%s stage=resolve-cape status=begin", trigger);
+    NSString *path = appliedCapePathForUser(user);
+    if (!path) {
+        MMLog("Session reapply | trigger=%s stage=resolve-cape status=skipped reason=no-cape-path", trigger);
+        return;
+    }
+    MMLog("Session reapply | trigger=%s stage=apply-cape status=begin file=%s", trigger, path.lastPathComponent.UTF8String);
+    BOOL success = applyCapeAtPathReapply(path);
+    MMLog("Session reapply | trigger=%s stage=apply-cape status=%s elapsed_ms=%.1f",
+          trigger, success ? "success" : "failed", (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
+}
+
+static id observeSystemWake(void) {
+    return [NSWorkspace.sharedWorkspace.notificationCenter
+        addObserverForName:NSWorkspaceDidWakeNotification
+        object:nil
+        queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *notification) {
+            reapplySavedCape("system-wake", NSUserName());
+            float scale = defaultCursorScale();
+            BOOL scaleRestored = setCursorScale(scale);
+            MMLog("Wake recovery: cursor scale %.2fx update %s", scale, scaleRestored ? "succeeded" : "failed");
+        }];
+}
+
 static void UserSpaceChanged(SCDynamicStoreRef	store, CFArrayRef changedKeys, void *info) {
     MMLog("========================================");
     MMLog("=== USER SPACE CHANGED EVENT ===");
@@ -70,20 +97,7 @@ static void UserSpaceChanged(SCDynamicStoreRef	store, CFArrayRef changedKeys, vo
         return;
     }
 
-    NSString *appliedPath = appliedCapePathForUser((__bridge NSString *)currentConsoleUser);
-    MMLog(BOLD GREEN "User Space Changed to %s, applying cape..." RESET, [(__bridge NSString *)currentConsoleUser UTF8String]);
-    MMLog("Cape path: %s", appliedPath ? appliedPath.UTF8String : "(none)");
-
-    // Only attempt to apply if there's a valid cape path
-    if (appliedPath) {
-        BOOL success = applyCapeAtPathReapply(appliedPath);
-        MMLog("Apply result: %s", success ? "SUCCESS" : "FAILED");
-        if (!success) {
-            MMLog(BOLD RED "Application of cape failed" RESET);
-        }
-    } else {
-        MMLog("No cape configured for user");
-    }
+    reapplySavedCape("console-user-change", (__bridge NSString *)currentConsoleUser);
 
     setCursorScale(defaultCursorScale());
     MMLog("Cursor scale applied");
@@ -104,12 +118,7 @@ void reconfigurationCallback(CGDirectDisplayID display,
     MMLog("  kCGDisplayAddFlag: %s", (flags & kCGDisplayAddFlag) ? "YES" : "NO");
     MMLog("  kCGDisplayRemoveFlag: %s", (flags & kCGDisplayRemoveFlag) ? "YES" : "NO");
 
-    NSString *capePath = appliedCapePathForUser(NSUserName());
-    MMLog("Cape path: %s", capePath ? capePath.UTF8String : "(none)");
-    if (capePath) {
-        BOOL success = applyCapeAtPathReapply(capePath);
-        MMLog("Apply result: %s", success ? "SUCCESS" : "FAILED");
-    }
+    reapplySavedCape("display-change", NSUserName());
 
     // Re-apply the saved cursor scale from preferences.
     // On macOS 27 beta, display reconfiguration can reset the system cursor
@@ -128,29 +137,9 @@ void reconfigurationCallback(CGDirectDisplayID display,
 
 
 void listener(void) {
-#ifdef DEBUG
-    MCLoggerInit();
-#endif
-
-    MMLog("========================================");
+    NSApplicationLoad();
+    MCLoggerStart();
     MMLog("=== MOUSECAPE HELPER DAEMON STARTED ===");
-    MMLog("========================================");
-
-    NSOperatingSystemVersion ver = [[NSProcessInfo processInfo] operatingSystemVersion];
-    MMLog("macOS version: %ld.%ld.%ld",
-          (long)ver.majorVersion, (long)ver.minorVersion, (long)ver.patchVersion);
-    MMLog("Process: %s (PID: %d)",
-          [[[NSProcessInfo processInfo] processName] UTF8String],
-          [[NSProcessInfo processInfo] processIdentifier]);
-    MMLog("User: %s", NSUserName().UTF8String);
-    MMLog("Home: %s", NSHomeDirectory().UTF8String);
-
-    // Log environment variables
-    MMLog("--- Environment Variables ---");
-    NSDictionary *env = [[NSProcessInfo processInfo] environment];
-    for (NSString *key in @[@"USER", @"HOME", @"DISPLAY", @"XPC_SERVICE_NAME"]) {
-        MMLog("  %s = %s", key.UTF8String, [env[key] UTF8String] ?: "(null)");
-    }
 
     SCDynamicStoreRef store = SCDynamicStoreCreate(NULL, CFSTR("com.apple.dts.ConsoleUser"), UserSpaceChanged, NULL);
     assert(store != NULL);
@@ -164,7 +153,7 @@ void listener(void) {
     Boolean success = SCDynamicStoreSetNotificationKeys(store, keys, NULL);
     assert(success);
 
-    NSApplicationLoad();
+    id wakeObserver = observeSystemWake();
     CGDisplayRegisterReconfigurationCallback(reconfigurationCallback, NULL);
     MMLog(BOLD CYAN "Listening for Display changes" RESET);
 
@@ -197,57 +186,55 @@ void listener(void) {
 
     // Cleanup
     MMLog("Exiting run loop, cleaning up...");
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:wakeObserver];
     CFRunLoopSourceInvalidate(rls);
     CFRelease(rls);
     CFRelease(keys);
     CFRelease(key);
     CFRelease(store);
 
-#ifdef DEBUG
     MCLoggerClose();
-#endif
 }
 
-void startSessionMonitor(void) {
-    MMLog("========================================");
-    MMLog("=== SESSION MONITOR STARTED (in-app) ===");
-    MMLog("========================================");
-
+const char *startSessionMonitor(void) {
+    MMLog("Session monitor | stage=connect-dynamic-store status=begin");
     SCDynamicStoreRef store = SCDynamicStoreCreate(NULL, CFSTR("com.apple.dts.ConsoleUser"), UserSpaceChanged, NULL);
-    assert(store != NULL);
-
-    CFStringRef key = SCDynamicStoreKeyCreateConsoleUser(NULL);
-    assert(key != NULL);
-
-    CFArrayRef keys = CFArrayCreate(NULL, (const void **)&key, 1, &kCFTypeArrayCallBacks);
-    assert(keys != NULL);
-
-    Boolean success = SCDynamicStoreSetNotificationKeys(store, keys, NULL);
-    assert(success);
-
-    CGDisplayRegisterReconfigurationCallback(reconfigurationCallback, NULL);
-    MMLog(BOLD CYAN "Listening for Display changes" RESET);
-
-    CFRunLoopSourceRef rls = SCDynamicStoreCreateRunLoopSource(NULL, store, 0);
-    assert(rls != NULL);
-    MMLog(BOLD CYAN "Listening for User changes" RESET);
-
-    // Apply the cape for the user on load (if configured)
-    NSString *initialCapePath = appliedCapePathForUser(NSUserName());
-    if (initialCapePath) {
-        BOOL applySuccess = applyCapeAtPathReapply(initialCapePath);
-        MMLog("Initial apply result: %s", applySuccess ? "SUCCESS" : "FAILED");
-    } else {
-        MMLog("No cape configured - running in standby mode");
+    if (!store) {
+        MMLog("Session monitor | stage=connect-dynamic-store status=failed SCError=%d", SCError());
+        return "dynamic-store-unavailable";
     }
-    setCursorScale(defaultCursorScale());
-    MMLog("Initial cursor scale applied");
+
+    MMLog("Session monitor | stage=subscribe-console-user status=begin");
+    NSString *key = CFBridgingRelease(SCDynamicStoreKeyCreateConsoleUser(NULL));
+    if (!key || !SCDynamicStoreSetNotificationKeys(store, (__bridge CFArrayRef)@[key], NULL)) {
+        MMLog("Session monitor | stage=subscribe-console-user status=failed SCError=%d", SCError());
+        CFRelease(store);
+        return "console-user-subscription-failed";
+    }
+
+    MMLog("Session monitor | stage=create-run-loop-source status=begin");
+    CFRunLoopSourceRef rls = SCDynamicStoreCreateRunLoopSource(NULL, store, 0);
+    if (!rls) {
+        MMLog("Session monitor | stage=create-run-loop-source status=failed SCError=%d", SCError());
+        CFRelease(store);
+        return "run-loop-source-unavailable";
+    }
+
+    // The notification center retains this observer for the Helper's lifetime.
+    observeSystemWake();
+    MMLog("Session monitor | stage=subscribe-system-wake status=ready");
+    CGError displayStatus = CGDisplayRegisterReconfigurationCallback(reconfigurationCallback, NULL);
+    MMLog("Session monitor | stage=subscribe-display-change status=%s CGError=%d",
+          displayStatus == kCGErrorSuccess ? "ready" : "failed", displayStatus);
+
+    reapplySavedCape("helper-startup", NSUserName());
+    BOOL scaleRestored = setCursorScale(defaultCursorScale());
+    MMLog("Session monitor | stage=restore-scale status=%s", scaleRestored ? "success" : "failed");
 
     CFRunLoopAddSource(CFRunLoopGetMain(), rls, kCFRunLoopDefaultMode);
-    MMLog("Session monitor attached to main run loop (non-blocking)");
+    MMLog("Session monitor | stage=attach-run-loop-source status=ready");
 
     // Intentionally not releasing store/rls — they must stay alive
     // for the lifetime of the app to keep the session monitor active.
-    CFRelease(keys);
-    CFRelease(key);
+    return displayStatus == kCGErrorSuccess ? "ready" : "display-subscription-failed";
 }
