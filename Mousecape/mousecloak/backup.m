@@ -43,35 +43,15 @@ void backupCursorForIdentifier(NSString *ident) {
         return;
     }
 
-    // System cursors like Wait (beach ball) may have >24 frames,
-    // but CGSRegisterCursorWithImages only accepts up to 24.
-    // Downsample the sprite sheet before registering the backup.
     NSUInteger frameCount = [cape[MCCursorDictionaryFrameCountKey] unsignedIntegerValue];
     if (frameCount > MCMaxFrameCount) {
-        MMLog("    Downsampling backup: %lu frames -> %lu frames",
+        MMLog("    Skipped - %lu frames exceeds the supported maximum (%lu)",
               (unsigned long)frameCount, (unsigned long)MCMaxFrameCount);
-
-        NSMutableDictionary *processed = cape.mutableCopy;
-        CGFloat frameDuration = [cape[MCCursorDictionaryFrameDuratiomKey] doubleValue];
-        CGFloat adjustedDuration = frameDuration * ((CGFloat)frameCount / (CGFloat)MCMaxFrameCount);
-        processed[MCCursorDictionaryFrameCountKey] = @(MCMaxFrameCount);
-        processed[MCCursorDictionaryFrameDuratiomKey] = @(adjustedDuration);
-
-        NSArray *representations = cape[MCCursorDictionaryRepresentationsKey];
-        NSMutableArray *newReps = [NSMutableArray array];
-        for (id imageObj in representations) {
-            CGImageRef spriteSheet = (__bridge CGImageRef)imageObj;
-            CGImageRef downsampled = MCDownsampleSpriteSheetImage(spriteSheet, frameCount, MCMaxFrameCount);
-            if (downsampled) {
-                [newReps addObject:(__bridge_transfer id)downsampled];
-            } else {
-                [newReps addObject:imageObj];
-            }
-        }
-        processed[MCCursorDictionaryRepresentationsKey] = newReps;
-        cape = processed;
+        return;
     }
 
+    // Preserve every frame reported by the system. The registration path in
+    // apply.m only reduces the frame count when long animations are unavailable.
     BOOL success = applyCapeForIdentifier(cape, backupIdent, YES, YES);
     MMLog("    Backup result: %s", success ? "SUCCESS" : "FAILED");
 }

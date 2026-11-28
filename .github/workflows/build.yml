@@ -62,6 +62,9 @@ jobs:
           fi
           xcodebuild -version
 
+      - name: Offline cursor registration checks
+        run: sh tools/cursor-interface/run-offline-tests.sh
+
       - name: Build Mousecape (${{ matrix.configuration }})
         run: |
           xcodebuild -project Mousecape/Mousecape.xcodeproj \

@@ -118,8 +118,8 @@ NSDictionary *createCapeFromDirectory(NSString *path) {
             continue;
         }
         printf("Frame Count: ");
-        if (scanf("%lu", &fC) != 1 || fC < 1 || fC > 24) {
-            MMLog(BOLD RED "Invalid Frame Count (1-24)" RESET);
+        if (scanf("%lu", &fC) != 1 || fC < 1 || fC > MCMaxFrameCount) {
+            MMLog(BOLD RED "Invalid Frame Count (1-%lu)" RESET, (unsigned long)MCMaxFrameCount);
             continue;
         }
         printf("Frame Duration: ");
@@ -283,42 +283,27 @@ static NSDictionary *cursorAliasMap(void) {
 }
 
 NSDictionary *processedCapeWithIdentifier(NSString *identifier) {
-    NSMutableDictionary *dict = capeWithIdentifier(identifier).mutableCopy;
-    if (!dict)
+    NSDictionary *cape = capeWithIdentifier(identifier);
+    if (!cape)
         return nil;
 
-    NSUInteger frameCount = [dict[MCCursorDictionaryFrameCountKey] unsignedIntegerValue];
-    NSArray *representations = dict[MCCursorDictionaryRepresentationsKey];
-    NSMutableArray *reps = [NSMutableArray array];
-
-    // Downsample animated cursors exceeding max frame count (e.g. Wait beach ball)
+    NSUInteger frameCount = [cape[MCCursorDictionaryFrameCountKey] unsignedIntegerValue];
     if (frameCount > MCMaxFrameCount) {
-        MMLog("  Downsampling %s: %lu frames -> %lu frames",
+        MMLog(YELLOW "  Skipping %s: %lu frames exceeds the %lu-frame storage limit" RESET,
               identifier.UTF8String, (unsigned long)frameCount, (unsigned long)MCMaxFrameCount);
+        return nil;
+    }
 
-        CGFloat frameDuration = [dict[MCCursorDictionaryFrameDuratiomKey] doubleValue];
-        CGFloat adjustedDuration = frameDuration * ((CGFloat)frameCount / (CGFloat)MCMaxFrameCount);
-        dict[MCCursorDictionaryFrameCountKey] = @(MCMaxFrameCount);
-        dict[MCCursorDictionaryFrameDuratiomKey] = @(adjustedDuration);
+    NSMutableDictionary *dict = cape.mutableCopy;
+    NSArray *representations = dict[MCCursorDictionaryRepresentationsKey];
+    NSMutableArray *reps = [NSMutableArray arrayWithCapacity:representations.count];
 
-        for (id imageObj in representations) {
-            CGImageRef spriteSheet = (__bridge CGImageRef)imageObj;
-            CGImageRef downsampled = MCDownsampleSpriteSheetImage(spriteSheet, frameCount, MCMaxFrameCount);
-            if (downsampled) {
-                NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:downsampled];
-                [reps addObject:tiffDataForImage(rep.ensuredSRGBSpace)];
-                CGImageRelease(downsampled);
-            } else {
-                NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:spriteSheet];
-                [reps addObject:tiffDataForImage(rep.ensuredSRGBSpace)];
-            }
-        }
-    } else {
-        for (id imageObj in representations) {
-            CGImageRef im = (__bridge CGImageRef)imageObj;
-            NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:im];
-            [reps addObject:tiffDataForImage(rep.ensuredSRGBSpace)];
-        }
+    // Extraction must never discard frames. Cursors above the 24-frame system
+    // registration limit are handled by the compatibility fallback at apply time.
+    for (id imageObj in representations) {
+        CGImageRef image = (__bridge CGImageRef)imageObj;
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
+        [reps addObject:tiffDataForImage(rep.ensuredSRGBSpace)];
     }
 
     dict[MCCursorDictionaryRepresentationsKey] = reps;

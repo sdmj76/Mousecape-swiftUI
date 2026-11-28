@@ -1,0 +1,65 @@
+// Self-contained offline tests. Uses synthetic instructions, not captured OS code.
+// Never loads SkyLight or registers a cursor.
+#import <Foundation/Foundation.h>
+#include "NativeCursorProfiles.h"
+
+static void require(BOOL condition, const char *message) {
+    if (!condition) { fprintf(stderr, "FAIL: %s\n", message); exit(1); }
+}
+
+static void digest(const void *bytes, size_t length, char hex[65]) {
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(bytes, (CC_LONG)length, hash);
+    for (size_t i = 0; i < sizeof hash; ++i) snprintf(hex + i * 2, 3, "%02x", hash[i]);
+}
+
+int main(void) { @autoreleasepool {
+    // ADRP + ADD, external BL, internal B, RET.
+    uint32_t source[] = {0x90000000, 0x91000000, 0x94000040, 0x14000001, 0xd65f03c0};
+    uint32_t normalized[] = {0x90000000, 0x91000000, 0x94000000, 0x14000001, 0xd65f03c0};
+    char expected[65];
+    digest(normalized, sizeof normalized, expected);
+    require(NativeCursorLayoutDigestMatches((uint8_t *)source, sizeof source, expected), "reference normalization");
+
+    uint32_t relocated[5];
+    memcpy(relocated, source, sizeof source);
+    relocated[0] ^= 1u << 5; // ADRP page address.
+    relocated[1] |= 7u << 10; // Consuming ADD page offset.
+    relocated[2] = 0x94000080; // External call address.
+    require(NativeCursorLayoutDigestMatches((uint8_t *)relocated, sizeof relocated, expected), "address relocation");
+    relocated[3] = 0x14000000;
+    require(!NativeCursorLayoutDigestMatches((uint8_t *)relocated, sizeof relocated, expected), "internal branch change rejected");
+    memcpy(relocated, source, sizeof source);
+    relocated[2] = 0x14000040;
+    require(!NativeCursorLayoutDigestMatches((uint8_t *)relocated, sizeof relocated, expected), "call opcode change rejected");
+    memcpy(relocated, source, sizeof source);
+    relocated[1] ^= 1u << 5;
+    require(!NativeCursorLayoutDigestMatches((uint8_t *)relocated, sizeof relocated, expected), "register change rejected");
+    require(!NativeCursorLayoutDigestMatches(NULL, sizeof source, expected), "null input rejected");
+    require(!NativeCursorLayoutDigestMatches((uint8_t *)source, 0, expected), "empty input rejected");
+    require(!NativeCursorLayoutDigestMatches((uint8_t *)source, sizeof source - 1, expected), "unaligned input rejected");
+    require(!NativeCursorLayoutDigestMatches((uint8_t *)source, 2052, expected), "oversized input rejected");
+    require(!NativeCursorLayoutDigestMatches((uint8_t *)source, sizeof source - 4, expected), "truncation rejected");
+
+    for (size_t i = 0; i < sizeof nativeCursorProfiles / sizeof nativeCursorProfiles[0]; ++i) {
+        const NativeCursorProfile *profile = &nativeCursorProfiles[i];
+        NSMutableData *data = [NSMutableData dataWithLength:profile->entryLength];
+        uint32_t *words = data.mutableBytes;
+        words[0x1e0 / 4] = 0xd1006668;
+        words[0x1e4 / 4] = 0xb100611f;
+        words[0x1e8 / 4] = profile->guardBranch;
+        words[profile->connectionOffset / 4] = 0x94000000;
+        words[profile->ipcOffset / 4] = 0x94000000;
+        require(NativeCursorEntryLayoutMatches(profile, data.bytes, data.length), "synthetic guard layout");
+        require(!NativeCursorEntryLayoutMatches(profile, data.bytes, data.length - 4), "entry truncation rejected");
+        words[0x1e8 / 4] ^= 1;
+        require(!NativeCursorEntryLayoutMatches(profile, data.bytes, data.length), "guard change rejected");
+        words[0x1e8 / 4] ^= 1;
+        words[profile->ipcOffset / 4] = 0xd503201f;
+        require(!NativeCursorEntryLayoutMatches(profile, data.bytes, data.length), "missing IPC call rejected");
+    }
+    require(!NativeCursorProfileForBuild(NULL), "missing build rejected");
+    require(!NativeCursorProfileForBuild("unknown"), "unknown build rejected");
+    puts("PASS: synthetic layout normalization, relocation, tampering and guard validation");
+    return 0;
+}}

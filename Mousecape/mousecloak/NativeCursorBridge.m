@@ -1,0 +1,194 @@
+// Resolve the reviewed cursor registration layout in the currently loaded SkyLight.
+// Calls the existing IPC routine; never modifies executable memory or system files.
+#import "NativeCursorBridge.h"
+#import "MCLogger.h"
+#import <dlfcn.h>
+#import <stdint.h>
+#import <string.h>
+#import <CommonCrypto/CommonDigest.h>
+#import <mach/mach_vm.h>
+#import <libunwind.h>
+#import "NativeCursorProfiles.h"
+#if defined(__arm64__)
+typedef mach_port_t (*ConnectionPort)(int);
+typedef CGError (*RegisterIPC)(mach_port_t,const char*,uint32_t,uint32_t,float,float,float,float,uint32_t,float,const int32_t*,uint32_t,const uint32_t*,uint32_t,int*);
+static ConnectionPort connectionPort;
+static RegisterIPC registerIPC;
+static const char *fullFrameStatus;
+static void *branchTarget(const uint8_t *site) {
+    uint32_t word;
+    memcpy(&word, site, sizeof word);
+    if ((word & 0xfc000000) != 0x94000000) return NULL;
+    int32_t displacement = word & 0x03ffffff;
+    if (displacement & 0x02000000) displacement -= 0x04000000;
+    return (void *)((uintptr_t)site + 4LL * displacement);
+}
+
+static BOOL copyCode(const void *address, size_t length, uint8_t buffer[2048]) {
+    if (!address || !length || length > 2048) return NO;
+    mach_vm_size_t copied = 0;
+    return mach_vm_read_overwrite(mach_task_self(), (mach_vm_address_t)address, length,
+                                 (mach_vm_address_t)buffer, &copied) == KERN_SUCCESS && copied == length;
+}
+
+// For relocated code, require the exact named function and its actual extent.
+static BOOL matchesLayout(void *address, const char *name, const uint8_t *bytes,
+                          size_t length, const char *digest) {
+    Dl_info symbol;
+    if (!dladdr(address, &symbol) || symbol.dli_saddr != address || !symbol.dli_sname ||
+        strcmp(symbol.dli_sname, name)) return NO;
+    unw_context_t context;
+    unw_cursor_t cursor;
+    unw_proc_info_t bounds;
+    uintptr_t start = (uintptr_t)address;
+    if (unw_getcontext(&context) || unw_init_local(&cursor, &context) ||
+        unw_set_reg(&cursor, UNW_REG_IP, start + 4) || unw_get_proc_info(&cursor, &bounds) ||
+        bounds.start_ip != start || bounds.end_ip != start + length) return NO;
+    return NativeCursorLayoutDigestMatches(bytes, length, digest);
+}
+
+static const char *resolveNativeCursorRegistration(void *library) {
+    const char *entryName = "SLSRegisterCursorWithImages2";
+    uint8_t *entry = dlsym(library, entryName);
+    if (!entry) return "entry-symbol-missing";
+    Dl_info image;
+    if (!dladdr(entry, &image)) return "entry-image-missing";
+
+    uint8_t entryCode[2048], portCode[2048], ipcCode[2048];
+    for (size_t i = 0; i < sizeof nativeCursorProfiles / sizeof nativeCursorProfiles[0]; ++i) {
+        const NativeCursorProfile *p = &nativeCursorProfiles[i];
+        if (!copyCode(entry, p->entryLength, entryCode) ||
+            !NativeCursorEntryLayoutMatches(p, entryCode, p->entryLength)) continue;
+        BOOL structural = matchesLayout(entry, entryName, entryCode, p->entryLength, p->layout->entry);
+        BOOL exact = NativeCursorCodeMatches(entryCode, p->entryLength, p->entrySHA256);
+        if (!structural && !exact) continue;
+
+        void *port = branchTarget(entry + p->connectionOffset);
+        void *send = branchTarget(entry + p->ipcOffset);
+        Dl_info portImage, sendImage;
+        if (!dladdr(port, &portImage) || !dladdr(send, &sendImage) ||
+            portImage.dli_fbase != image.dli_fbase || sendImage.dli_fbase != image.dli_fbase ||
+            !copyCode(port, p->connectionLength, portCode) || !copyCode(send, p->ipcLength, ipcCode)) continue;
+
+        structural = structural &&
+            matchesLayout(port, "CGSGetConnectionPortById", portCode, p->connectionLength, p->layout->connection) &&
+            matchesLayout(send, "_CGSRegisterCursorImages", ipcCode, p->ipcLength, p->layout->ipc);
+        if (!structural && !(exact &&
+            NativeCursorCodeMatches(portCode, p->connectionLength, p->connectionSHA256) &&
+            NativeCursorCodeMatches(ipcCode, p->ipcLength, p->ipcSHA256))) continue;
+
+        MCLoggerWrite("Full-frame probe | stage=resolve-ipc-targets match=%s reference=%s",
+                      structural ? "structure" : "exact", p->build);
+        connectionPort = (ConnectionPort)port;
+        registerIPC = (RegisterIPC)send;
+        return "available";
+    }
+    return "unsupported-layout";
+}
+
+#endif
+
+const char *NativeCursorFullFrameStatus(void) {
+#if defined(__arm64__)
+    static NSObject *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    @synchronized (lock) {
+        if (registerIPC) return fullFrameStatus;
+        MCLoggerWrite("Full-frame probe | stage=load-skylight status=begin");
+        void *library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL);
+        fullFrameStatus = library ? resolveNativeCursorRegistration(library) : "skylight-load-failed";
+        if (library && !registerIPC) dlclose(library);
+        MCLoggerWrite("Full-frame probe | stage=complete status=%s", fullFrameStatus);
+        return fullFrameStatus;
+    }
+#else
+    return "unsupported-architecture";
+#endif
+}
+
+BOOL NativeCursorSupportsFullFrames(void) {
+    return strcmp(NativeCursorFullFrameStatus(), "available") == 0;
+}
+
+CGError NativeRegisterCursor(int cid, const char *name, bool global, bool instantly, CGSize size,
+                             CGPoint hotspot, NSUInteger frames, double duration, NSArray *images, int *seed) {
+#if !defined(__arm64__)
+    return kCGErrorNotImplemented;
+#else
+    const char *cursor = name ?: "(null)";
+    if (!name || strlen(name) >= 128 || !seed || frames < 1 || frames > 512 || images.count < 1 || images.count > 64 ||
+        !isfinite(size.width) || !isfinite(size.height) || !isfinite(hotspot.x) || !isfinite(hotspot.y) ||
+        size.width <= 0 || size.height <= 0 || hotspot.x < 0 || hotspot.y < 0 || hotspot.x >= size.width ||
+        hotspot.y >= size.height || !isfinite(duration) || duration < 0) {
+        MCLoggerWrite("Native registration | cursor=%s stage=validate-metadata status=rejected frames=%lu duration=%.9f reps=%lu size=%.2fx%.2f hotspot=%.2f,%.2f",
+                      cursor, (unsigned long)frames, duration, (unsigned long)images.count,
+                      size.width, size.height, hotspot.x, hotspot.y);
+        return kCGErrorIllegalArgument;
+    }
+    if (!NativeCursorSupportsFullFrames()) {
+        MCLoggerWrite("Native registration | cursor=%s stage=compatibility status=rejected reason=%s",
+                      cursor, NativeCursorFullFrameStatus());
+        return kCGErrorNotImplemented;
+    }
+
+    int32_t descriptors[64 * 4] = {0};
+    size_t totalPixels = 0;
+    for (NSUInteger i = 0; i < images.count; i++) {
+        CGImageRef image = (__bridge CGImageRef)images[i];
+        size_t width = CGImageGetWidth(image);
+        size_t height = CGImageGetHeight(image);
+        if (!width || !height || height % frames || width > 512 || height / frames > 512 || totalPixels + width * height > (1u << 26)) {
+            MCLoggerWrite("Native registration | cursor=%s stage=validate-sprite-sheet status=rejected rep=%lu pixels=%zux%zu frames=%lu",
+                          cursor, (unsigned long)i, width, height, (unsigned long)frames);
+            return kCGErrorIllegalArgument;
+        }
+        descriptors[i * 4] = (int32_t)width;
+        descriptors[i * 4 + 1] = (int32_t)height;
+        descriptors[i * 4 + 2] = (int32_t)totalPixels;
+        descriptors[i * 4 + 3] = (int32_t)(width * height);
+        totalPixels += width * height;
+    }
+
+    MCLoggerWrite("Native registration | cursor=%s stage=prepare-pixels status=begin bytes=%zu", cursor, totalPixels * sizeof(uint32_t));
+    uint32_t *pixels = calloc(totalPixels, sizeof(*pixels));
+    if (!pixels) {
+        MCLoggerWrite("Native registration | cursor=%s stage=prepare-pixels status=failed reason=allocation", cursor);
+        return kCGErrorCannotComplete;
+    }
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    for (NSUInteger i = 0; i < images.count; i++) {
+        int32_t *descriptor = descriptors + i * 4;
+        CGContextRef context = CGBitmapContextCreate(pixels + descriptor[2], descriptor[0], descriptor[1], 8,
+            descriptor[0] * sizeof(*pixels), colorSpace, kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst);
+        if (!context) {
+            MCLoggerWrite("Native registration | cursor=%s stage=prepare-pixels status=failed reason=bitmap-context rep=%lu",
+                          cursor, (unsigned long)i);
+            CGColorSpaceRelease(colorSpace);
+            free(pixels);
+            return kCGErrorCannotComplete;
+        }
+        CGContextSetBlendMode(context, kCGBlendModeCopy);
+        CGContextDrawImage(context, CGRectMake(0, 0, descriptor[0], descriptor[1]), (__bridge CGImageRef)images[i]);
+        CGContextRelease(context);
+    }
+    CGColorSpaceRelease(colorSpace);
+
+    char paddedName[128] = {0};
+    strlcpy(paddedName, name, sizeof paddedName);
+    *seed = 0;
+    MCLoggerWrite("Native registration | cursor=%s stage=resolve-connection status=begin", cursor);
+    mach_port_t port = connectionPort(cid);
+    if (!port) {
+        MCLoggerWrite("Native registration | cursor=%s stage=resolve-connection status=failed reason=no-port", cursor);
+        free(pixels);
+        return kCGErrorInvalidConnection;
+    }
+    MCLoggerWrite("Native registration | cursor=%s stage=send-ipc status=begin frames=%lu", cursor, (unsigned long)frames);
+    CGError result = registerIPC(port, paddedName, global, instantly, size.width, size.height, hotspot.x, hotspot.y,
+                                (uint32_t)frames, (float)duration, descriptors, (uint32_t)images.count * 4, pixels, (uint32_t)totalPixels, seed);
+    MCLoggerWrite("Native registration | cursor=%s stage=send-ipc status=returned CGError=%d", cursor, result);
+    free(pixels);
+    return result;
+#endif
+}
