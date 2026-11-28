@@ -115,7 +115,9 @@ static bool checkRegistration(RegisterImages reg, CopyImages copy, int connectio
         if (!sheet) return false;
         [images addObject:CFBridgingRelease(sheet)];
     }
-    NSString *name = [@"org.mousecape.diagnostic." stringByAppendingString:NSUUID.UUID.UUIDString];
+    // Fixed per-frame name: re-running the diagnostic reuses the registration
+    // instead of leaving an extra temporary cursor behind each time.
+    NSString *name = [NSString stringWithFormat:@"org.mousecape.diagnostic.%lu", (unsigned long)frames];
     int seed = 0;
     printf("temporary_cursor requested_frames=%lu\n", (unsigned long)frames);
     fflush(stdout);

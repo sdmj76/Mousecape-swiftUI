@@ -76,7 +76,11 @@ static BOOL verifyFrames(RegisterImages reg, CopyImages copy, int connection, NS
         if (!image) return NO;
         [sheets addObject:CFBridgingRelease(image)];
     }
-    NSString *name = [@"org.mousecape.verify." stringByAppendingString:NSUUID.UUID.UUIDString];
+    // Reuse one name per frame count so repeated capability checks overwrite the
+    // same non-global probe cursor instead of accumulating registrations in
+    // WindowServer (there is no per-name unregister API, and clearing all cursors
+    // would also remove the cursors the app has applied).
+    NSString *name = [NSString stringWithFormat:@"org.mousecape.verify.%lu", (unsigned long)frames];
     int seed = 0;
     CGError error = reg(connection, name.UTF8String, false, false, testSize, testHotSpot,
                         frames, interval, (__bridge CFArrayRef)sheets, &seed);

@@ -9,9 +9,14 @@ original ANI/CUR files; discarded frames cannot be recovered from the cape.
 
 Animations with at most 24 frames retain the existing registration path. Before
 applying a longer animation, each process tests the system interface with 24, 25
-and 206 frames. It reads the temporary cursors back and compares frame count,
-interval, geometry and pixels at two resolutions. The test cursors have unique
-names and are registered as non-global without immediate activation.
+and 206 frames. It reads the probe cursors back and compares frame count,
+interval, geometry and pixels at two resolutions. The probe reuses one
+non-global, never-activated cursor name per frame count (`org.mousecape.verify.24`,
+`org.mousecape.verify.25`, `org.mousecape.verify.206`), so repeated capability
+checks overwrite the same registration instead of accumulating new temporary
+cursors. Those probe cursors stay in the WindowServer registry for the login
+session: there is no per-name unregister API, and clearing all registered
+cursors would also remove the cursors the app has applied.
 
 If the system interface does not pass, the arm64 bridge tries reviewed SkyLight
 implementations. It requires either exact function fingerprints or relocation-
@@ -50,6 +55,8 @@ session, display and wake events to reapply the saved theme.
 - ANI variable-rate entries still use the parser's existing average interval.
 - Current-session import/save/reopen/apply, over-limit imports, wake/display
   recovery and additional machines should be exercised before release.
+- Probe registrations are reused per frame count but are not unregistered; they
+  live until the WindowServer connection or login session ends.
 
 ## Reproducible diagnostics
 
