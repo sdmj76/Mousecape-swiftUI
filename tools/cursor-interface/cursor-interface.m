@@ -170,7 +170,7 @@ int main(void) {
         if (NativeCursorSupportsFullFrames()) {
             puts("测试 Mousecape 完整帧桥接");
             bool passed = true;
-            for (NSNumber *count in @[@1, @24, @25, @206]) {
+            for (NSNumber *count in @[@1, @24, @25, @206, @512]) {
                 bool matches = checkRegistration(registerNative, copy, connection, count.unsignedIntegerValue);
                 passed = matches && passed;
             }

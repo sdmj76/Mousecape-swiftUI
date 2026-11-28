@@ -28,6 +28,15 @@ session, display and wake events to reapply the saved theme.
 
 ## Validation scope and remaining work
 
+- On 2026-11-28, arm64 macOS 27.3 build 26C5047e (Xcode 27.2) passed
+  Debug and Release builds of the paired implementation. A separate Release
+  build of upstream feature c8ccbac with only the standalone Core timing/save
+  fixes also passed.
+- On that machine, the native bridge registered and read back 1, 24, 25, 206 and
+  512 frames at approximately 30 fps. Geometry and both resolution sheets matched
+  in each case. The standard interface accepted 24 frames and rejected 25/206
+  with CGError 1000. This used non-global temporary cursors without changing the
+  selected theme; it is not a full real-theme end-to-end test.
 - Historical registration/readback records cover build 26C5035r, and target
   device records report success on 25G241. Build 26B131 has captured-code checks;
   registration/readback on that target still needs confirmation.
@@ -39,7 +48,7 @@ session, display and wake events to reapply the saved theme.
 - A real cursor registration can still fail after the capability probe passes;
   failed registrations are logged and the remaining cursor types are attempted.
 - ANI variable-rate entries still use the parser's existing average interval.
-- Current-session import/save/reopen/apply, 512-frame boundaries, wake/display
+- Current-session import/save/reopen/apply, over-limit imports, wake/display
   recovery and additional machines should be exercised before release.
 
 ## Reproducible diagnostics
