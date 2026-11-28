@@ -8,18 +8,19 @@ original ANI/CUR files; discarded frames cannot be recovered from the cape.
 ## Registration and compatibility
 
 Animations with at most 24 frames retain the existing registration path. The app
-and the Helper each run the capability test once in the background at launch and
-cache the result for that process; the settings page and long-animation applies
-reuse the cached result, so the live probe never runs on the main thread. The
-test probes the system interface with 24, 25 and 206 frames. It reads the probe
-cursors back and compares frame count, interval, geometry and pixels at two
-resolutions. The probe reuses one non-global, never-activated cursor name per
-frame count (`org.mousecape.verify.24`, `org.mousecape.verify.25`,
-`org.mousecape.verify.206`), so repeated capability checks overwrite the same
-registration instead of accumulating new temporary cursors. Those probe cursors
-stay in the WindowServer registry for the login session: there is no per-name
-unregister API, and clearing all registered cursors would also remove the
-cursors the app has applied.
+runs the capability test once in the background at launch; the Helper prewarms it
+at launch when the saved cape contains more than 24 frames, and prepares it in the
+background before menu-bar or appearance-driven applies. The settings page and
+long-animation applies reuse the cached per-process result, so the live probe is
+kept off the main thread. The test probes the system interface with 24, 25 and 206
+frames. It reads the probe cursors back and compares frame count, interval,
+geometry and pixels at two resolutions. The probe reuses one non-global,
+never-activated cursor name per frame count (`org.mousecape.verify.24`,
+`org.mousecape.verify.25`, `org.mousecape.verify.206`), so repeated capability
+checks overwrite the same registration instead of accumulating new temporary
+cursors. Those probe cursors stay in the WindowServer registry for the login
+session: there is no per-name unregister API, and clearing all registered cursors
+would also remove the cursors the app has applied.
 
 If the system interface does not pass, the arm64 bridge tries reviewed SkyLight
 implementations. It requires either exact function fingerprints or relocation-
@@ -29,11 +30,16 @@ routine without patching executable memory or system files. A successful probe
 is cached only for the current process.
 
 If neither interface passes, applying the theme creates a temporary 24-frame
-copy and adjusts its interval. The stored theme retains all its frames. Settings
-> Advanced shows "High Frame Rate Cursor Support" as supported or not supported
-(green/red) and provides recheck and recheck-and-reapply actions.
+copy and adjusts its interval. The stored theme retains all its frames. The same
+24-frame compatibility copy is retried when a long-animation registration fails
+after the probe passed, instead of dropping that cursor. Settings > Advanced shows
+"High Frame Rate Cursor Support" as supported or not supported (green/red) and
+provides recheck and recheck-and-reapply actions.
 WindowServer plays successfully registered animations; the Helper monitors
-session, display and wake events to reapply the saved theme.
+session, display and wake events to reapply the saved theme. When a recoverable
+probe failure (`connection-unavailable` or `readback-failed`) is cached, the
+Helper retries it on startup, after a wake/display event, or before a new
+long-animation apply, and reapplies the saved theme when the retry succeeds.
 
 ## Validation scope and remaining work
 

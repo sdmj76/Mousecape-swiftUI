@@ -22,6 +22,9 @@ extern BOOL applyCapeAtPath(NSString *path);
 // Use when re-applying the same cape (Helper startup, session change, display reconfiguration).
 extern BOOL applyCapeReapply(NSDictionary *dictionary);
 extern BOOL applyCapeAtPathReapply(NSString *path);
+// Returns YES when the cape at path contains any animation with more than 24
+// frames, i.e. when applying it needs the IPC registration capability checked.
+extern BOOL MCCapeContainsLongAnimationAtPath(NSString * _Nullable path);
 
 NS_ASSUME_NONNULL_END
 

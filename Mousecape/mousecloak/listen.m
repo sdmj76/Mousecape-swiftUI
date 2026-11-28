@@ -8,11 +8,14 @@
 
 #import "listen.h"
 #import "apply.h"
+#import "AdaptiveCursorIPC/AdaptiveCursorIPC.h"
 #import <SystemConfiguration/SystemConfiguration.h>
 #import "MCPrefs.h"
 #import "MCDefs.h"
 #import "CGSCursor.h"
 #import <Cocoa/Cocoa.h>
+#import <dispatch/dispatch.h>
+#include <string.h>
 #import "scale.h"
 
 NSString *appliedCapePathForUser(NSString *user) {
@@ -54,6 +57,63 @@ NSString *appliedCapePathForUser(NSString *user) {
     return capePath;
 }
 
+// A transient failure is cached for the lifetime of the process by
+// AdaptiveCursorIPC. Wake/display replays may force one new probe for these
+// statuses; unsupported-interface is treated as permanent and is not retried.
+static BOOL MCIsRecoverableIPCStatus(NSString *status) {
+    return [status isEqualToString:@"connection-unavailable"] ||
+           [status isEqualToString:@"readback-failed"];
+}
+
+// Throttle forced recovery probes so repeated display reconfiguration callbacks
+// cannot turn every wake/display event into a live registration probe.
+static BOOL MCShouldAttemptIPCRecoveryNow(void) {
+    static NSObject *lock;
+    static dispatch_once_t once;
+    static NSTimeInterval lastAttempt;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    @synchronized (lock) {
+        // Wall-clock time is intentional: systemUptime pauses during sleep, which
+        // would suppress the first recovery attempt after waking from a long sleep.
+        NSTimeInterval now = CFAbsoluteTimeGetCurrent();
+        if (lastAttempt != 0 && now - lastAttempt < 30) {
+            return NO;
+        }
+        lastAttempt = now;
+        return YES;
+    }
+}
+
+// Prepare the per-process capability (or force a recovery probe) on a background
+// queue, then reapply the *current* saved cape on the main thread. Re-resolving
+// the path prevents a slow probe from overwriting a cape the user selected while
+// preparation was in flight.
+static void MCReapplyCapeAfterIPCPreparation(const char *trigger, NSString *user,
+                                             NSTimeInterval startedAt, BOOL forceRecheck) {
+    NSString *triggerName = trigger ? [NSString stringWithUTF8String:trigger] : @"unknown";
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        if (forceRecheck) {
+            MMLog("Session reapply | trigger=%s stage=recheck-ipc status=begin", triggerName.UTF8String);
+            MCIPCRegistrationStatus(true);
+        } else {
+            MMLog("Session reapply | trigger=%s stage=prepare-ipc status=begin", triggerName.UTF8String);
+            MCIPCPrepareForLongAnimations();
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *path = appliedCapePathForUser(user);
+            if (!path) {
+                MMLog("Session reapply | trigger=%s stage=resolve-cape status=skipped reason=no-cape-path", triggerName.UTF8String);
+                return;
+            }
+            MMLog("Session reapply | trigger=%s stage=apply-cape status=begin file=%s", triggerName.UTF8String, path.lastPathComponent.UTF8String);
+            BOOL success = applyCapeAtPathReapply(path);
+            MMLog("Session reapply | trigger=%s stage=apply-cape status=%s elapsed_ms=%.1f",
+                  triggerName.UTF8String, success ? "success" : "failed", (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
+        });
+    });
+}
+
 static void reapplySavedCape(const char *trigger, NSString *user) {
     NSTimeInterval startedAt = NSProcessInfo.processInfo.systemUptime;
     MMLog("Session reapply | trigger=%s stage=resolve-cape status=begin", trigger);
@@ -62,6 +122,35 @@ static void reapplySavedCape(const char *trigger, NSString *user) {
         MMLog("Session reapply | trigger=%s stage=resolve-cape status=skipped reason=no-cape-path", trigger);
         return;
     }
+
+    BOOL longAnimation = NO;
+    NSString *cachedStatus = MCIPCachedRegistrationStatus();
+    BOOL isStartup = strcmp(trigger, "helper-startup") == 0;
+
+    // Only prepare/recover before applying when the first probe has not happened
+    // yet, or when a recoverable failure may be retried. In the common verified
+    // case this avoids reading the cape a second time on the main thread.
+    BOOL needsStatusWork = cachedStatus == nil ||
+        (!isStartup && MCIsRecoverableIPCStatus(cachedStatus));
+    if (needsStatusWork) {
+        longAnimation = MCCapeContainsLongAnimationAtPath(path);
+    }
+
+    // First use in this process: prepare on a background queue instead of letting
+    // apply.m run the live probe on the main thread.
+    BOOL needsPreparation = longAnimation && cachedStatus == nil;
+
+    // A soft failure from an earlier login/session may clear on its own. Do not
+    // force this during startup: the Helper's startup retry owns that path and
+    // will reapply after a successful retry.
+    BOOL needsRecovery = longAnimation && !needsPreparation && !isStartup &&
+        MCIsRecoverableIPCStatus(cachedStatus) && MCShouldAttemptIPCRecoveryNow();
+
+    if (needsPreparation || needsRecovery) {
+        MCReapplyCapeAfterIPCPreparation(trigger, user, startedAt, needsRecovery);
+        return;
+    }
+
     MMLog("Session reapply | trigger=%s stage=apply-cape status=begin file=%s", trigger, path.lastPathComponent.UTF8String);
     BOOL success = applyCapeAtPathReapply(path);
     MMLog("Session reapply | trigger=%s stage=apply-cape status=%s elapsed_ms=%.1f",

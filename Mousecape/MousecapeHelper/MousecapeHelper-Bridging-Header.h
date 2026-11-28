@@ -16,6 +16,9 @@
 // Session monitoring
 #import "../mousecloak/listen.h"
 
+// Cape inspection / apply helpers shared with mousecloak
+#import "../mousecloak/apply.h"
+
 // High frame rate cursor capability detection (shared with the main app)
 #import "../mousecloak/AdaptiveCursorIPC/AdaptiveCursorIPC.h"
 

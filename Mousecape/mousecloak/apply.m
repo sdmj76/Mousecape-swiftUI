@@ -16,6 +16,53 @@
 
 static const NSUInteger systemCursorFrameLimit = 24;
 
+// Returns a compatibility copy of every representation, or nil when any sprite
+// sheet cannot be downsampled. Shared by the capability-based fallback and the
+// post-registration fallback so both paths preserve the loop duration the same way.
+static NSArray * _Nullable MCDownsampleImagesForCompatibility(NSArray *images,
+                                                              NSUInteger fromCount,
+                                                              NSUInteger toCount) {
+    NSMutableArray *reducedImages = [NSMutableArray arrayWithCapacity:images.count];
+    NSUInteger index = 0;
+    for (id image in images) {
+        CGImageRef reduced = MCDownsampleSpriteSheetImage((__bridge CGImageRef)image, fromCount, toCount);
+        if (!reduced) {
+            MMLog("Compatibility downsample | status=failed rep=%lu from=%lu to=%lu",
+                  (unsigned long)index, (unsigned long)fromCount, (unsigned long)toCount);
+            return nil;
+        }
+        [reducedImages addObject:CFBridgingRelease(reduced)];
+        index++;
+    }
+    return reducedImages;
+}
+
+BOOL MCCapeContainsLongAnimationAtPath(NSString * _Nullable path) {
+    if (!path.length) {
+        return NO;
+    }
+
+    NSDictionary *cape = [NSDictionary dictionaryWithContentsOfFile:path];
+    if (![cape isKindOfClass:NSDictionary.class]) {
+        return NO;
+    }
+
+    NSDictionary *cursors = cape[MCCursorDictionaryCursorsKey];
+    if (![cursors isKindOfClass:NSDictionary.class]) {
+        return NO;
+    }
+
+    for (id value in cursors.allValues) {
+        if (![value isKindOfClass:NSDictionary.class]) {
+            continue;
+        }
+        if ([value[MCCursorDictionaryFrameCountKey] unsignedIntegerValue] > systemCursorFrameLimit) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 // Helper function to check if cursor type should be mirrored in left-hand mode
 static BOOL shouldMirrorCursorType(NSString *identifier) {
     static NSSet *noMirrorTypes = nil;
@@ -94,6 +141,26 @@ static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDu
     if (useNativeIPC) {
         err = MCIPCRegister(cid, cursorName, true, true, size, hotSpot,
                                    frameCount, frameDuration, images, &seed);
+        if (err != kCGErrorSuccess) {
+            // A verified interface can still reject a particular theme (for example
+            // WindowServer metadata validation or a concurrent failed recheck).
+            // Retry the same cursor with a 24-frame compatibility copy instead of
+            // dropping the cursor entirely.
+            MMLog("Cursor registration | path=native-full-frame cursor=%s status=failed CGError=%d; retrying compatibility path",
+                  cursorName, err);
+            NSArray *reducedImages = MCDownsampleImagesForCompatibility(images, frameCount, systemCursorFrameLimit);
+            if (reducedImages) {
+                CGFloat reducedDuration = frameDuration * (CGFloat)frameCount / systemCursorFrameLimit;
+                frameCount = systemCursorFrameLimit;
+                frameDuration = reducedDuration;
+                images = reducedImages;
+                registrationPath = "CoreGraphics-fallback";
+                seed = 0;
+                err = CGSRegisterCursorWithImages(cid, cursorName, true, true, size, hotSpot,
+                                                  frameCount, frameDuration,
+                                                  (__bridge CFArrayRef)images, &seed);
+            }
+        }
     } else {
         err = CGSRegisterCursorWithImages(cid, cursorName, true, true, size, hotSpot,
                                          frameCount, frameDuration,
@@ -138,15 +205,11 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
     if (frameCount > systemCursorFrameLimit && !MCIPCSupportsLongAnimations()) {
         MMLog("Full-frame fallback | cursor=%s status=begin reason=%s stored_frames=%lu target_frames=%lu",
               ident.UTF8String, MCIPCRegistrationStatus(NO).UTF8String, (unsigned long)frameCount, (unsigned long)systemCursorFrameLimit);
-        NSMutableArray *reducedImages = [NSMutableArray arrayWithCapacity:images.count];
-        for (id image in images) {
-            CGImageRef reduced = MCDownsampleSpriteSheetImage((__bridge CGImageRef)image, frameCount, systemCursorFrameLimit);
-            if (!reduced) {
-                MMLog("Full-frame fallback | cursor=%s status=failed stage=downsample rep=%lu",
-                      ident.UTF8String, (unsigned long)reducedImages.count);
-                return NO;
-            }
-            [reducedImages addObject:CFBridgingRelease(reduced)];
+        NSArray *reducedImages = MCDownsampleImagesForCompatibility(images, frameCount, systemCursorFrameLimit);
+        if (!reducedImages) {
+            MMLog("Full-frame fallback | cursor=%s status=failed stage=downsample",
+                  ident.UTF8String);
+            return NO;
         }
         frameDuration *= (CGFloat)frameCount / systemCursorFrameLimit;
         frameCount = systemCursorFrameLimit;
@@ -416,7 +479,10 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
         MMLog("  Successfully applied: %lu", (unsigned long)successCount);
         MMLog("  Skipped (no images): %lu", (unsigned long)skippedCount);
         MMLog("  Failed: %lu", (unsigned long)failedCount);
-        MMLog("  Long animations applied: native=%lu fallback=%lu", (unsigned long)fullFrameCount, (unsigned long)fallbackCount);
+        // These counts describe the capability decision made before registration;
+        // a later native failure may still have used the compatibility fallback,
+        // which is logged per cursor above.
+        MMLog("  Long animations (capability): native=%lu fallback=%lu", (unsigned long)fullFrameCount, (unsigned long)fallbackCount);
 
         // Consider the cape application successful if at least one cursor was applied
         if (successCount == 0) {
