@@ -153,9 +153,16 @@ NSString *MCIPCRegistrationStatus(BOOL recheck) {
     }
 }
 
+NSString * _Nullable MCIPCachedRegistrationStatus(void) {
+    @synchronized (lockObject()) {
+        return status;
+    }
+}
+
 void MCIPCPrepareForLongAnimations(void) {
     @synchronized (lockObject()) {
-        if (!verifiedRegistration) MCIPCRegistrationStatus(status != nil);
+        // Only the first use probes; reuse a cached success or failure afterwards.
+        if (!status) MCIPCRegistrationStatus(NO);
     }
 }
 
