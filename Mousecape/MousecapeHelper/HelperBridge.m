@@ -9,7 +9,6 @@
 #import <AppKit/AppKit.h>
 #import "../mousecloak/listen.h"
 #import "../mousecloak/apply.h"
-#import "../mousecloak/MCLogger.h"
 #import "../mousecloak/MCPrefs.h"
 #import "../mousecloak/restore.h"
 #import "../mousecloak/CGSInternal/CGSCursor.h"
@@ -72,11 +71,4 @@ bool ApplyCapeAtPath(const char* path) {
     }
 
     return applyCapeAtPath(capePath);
-}
-
-// Simple logging wrapper for Swift (non-variadic)
-void HelperLog(const char* message) {
-    if (message) {
-        MCLoggerWrite("%s\n", message);
-    }
 }

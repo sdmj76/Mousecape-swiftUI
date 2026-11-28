@@ -24,6 +24,7 @@ class CursorState: ObservableObject {
     @Published var currentCapeIdentifier: String?
     @Published var installedCapes: [MenuBarCape] = []
     @Published var applyingCapeIdentifier: String?
+    private var applyToken = 0
     private var observer: NSObjectProtocol?
     private var cfObserverContext: UnsafeMutableRawPointer?
     private let domain = "com.sdmj76.Mousecape" as CFString
@@ -112,22 +113,35 @@ class CursorState: ObservableObject {
     func applyCape(_ cape: MenuBarCape) {
         applyingCapeIdentifier = cape.identifier
         updateAutomaticAppearanceBinding(for: cape)
+        applyToken += 1
+        let token = applyToken
 
-        let currentIdentifier = readString(forKey: "MCAppliedCursor")
-        let isReapply = currentIdentifier == cape.identifier
-        let success = cape.path.withCString {
-            isReapply ? ApplyCapeAtPathReapply($0) : ApplyCapeAtPath($0)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // Keep a cold capability probe off the main thread. The apply itself
+            // still runs on the main thread because apply.m uses AppKit drawing.
+            await HelperIPCPreparation.prepareIfNeeded(for: cape.path)
+
+            // A newer selection supersedes this one; only the latest task may
+            // apply and clear the in-flight state.
+            guard self.applyToken == token else { return }
+
+            let currentIdentifier = self.readString(forKey: "MCAppliedCursor")
+            let isReapply = currentIdentifier == cape.identifier
+            let success = cape.path.withCString {
+                isReapply ? ApplyCapeAtPathReapply($0) : ApplyCapeAtPath($0)
+            }
+            self.applyingCapeIdentifier = nil
+
+            if success {
+                self.currentCapeIdentifier = cape.identifier
+                self.currentCapeName = cape.name
+            } else {
+                debugLog("Failed to apply cape from menu bar: \(cape.path)")
+            }
+
+            self.refresh()
         }
-        applyingCapeIdentifier = nil
-
-        if success {
-            currentCapeIdentifier = cape.identifier
-            currentCapeName = cape.name
-        } else {
-            debugLog("Failed to apply cape from menu bar: \(cape.path)")
-        }
-
-        refresh()
     }
 
     private func updateAutomaticAppearanceBinding(for cape: MenuBarCape) {
