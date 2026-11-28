@@ -10,6 +10,7 @@
 #import "apply.h"
 #import "MCPrefs.h"
 #import "MCDefs.h"
+#import <math.h>
 
 NSString *restoreStringForIdentifier(NSString *identifier) {
     NSString *prefix = @"com.sdmj76.mousecape.backup.";
@@ -32,15 +33,46 @@ void restoreCursorForIdentifier(NSString *ident) {
           registered ? "YES" : "NO",
           cape ? "YES" : "NO");
 
+    BOOL restored = NO;
     if (cape && registered) {
-        BOOL success = applyCapeForIdentifier(cape, restoreIdent, YES, YES);
-        MMLog("    Restore result: %s", success ? "SUCCESS" : "FAILED");
+        restored = applyCapeForIdentifier(cape, restoreIdent, YES, YES);
+        MMLog("    Restore result: %s", restored ? "SUCCESS" : "FAILED");
     } else {
         MMLog("    Skipped - no cape or not registered");
     }
 
-    CGSRemoveRegisteredCursor(CGSMainConnectionID(), (char *)ident.UTF8String, false);
-    MMLog("    Removed backup cursor");
+    // Only delete a backup once the restored registration matches it. A failed
+    // restore (or a 24-frame compatibility copy) must keep the backup so the
+    // next apply cannot replace it with the currently applied theme.
+    BOOL verified = NO;
+    if (restored) {
+        NSDictionary *readback = capeWithIdentifier(restoreIdent);
+        if (readback) {
+            NSUInteger expectedFrames = [cape[MCCursorDictionaryFrameCountKey] unsignedIntegerValue];
+            NSUInteger actualFrames = [readback[MCCursorDictionaryFrameCountKey] unsignedIntegerValue];
+            CGFloat expectedInterval = [cape[MCCursorDictionaryFrameDuratiomKey] doubleValue];
+            CGFloat actualInterval = [readback[MCCursorDictionaryFrameDuratiomKey] doubleValue];
+            verified = expectedFrames == actualFrames && fabs(actualInterval - expectedInterval) < 1e-6;
+            MMLog("    Restore verification | status=%s expected_frames=%lu actual_frames=%lu expected_interval=%.9f actual_interval=%.9f",
+                  verified ? "match" : "mismatch",
+                  (unsigned long)expectedFrames, (unsigned long)actualFrames,
+                  expectedInterval, actualInterval);
+        } else {
+            MMLog("    Restore verification | status=failed (readback unavailable)");
+        }
+    }
+
+    if (verified) {
+        // The backup is registered globally, so it must also be removed globally.
+        // Passing false returns success on current macOS but leaves the backup
+        // registered, which prevents backupAllCursors from ever refreshing it.
+        CGError removeError = CGSRemoveRegisteredCursor(CGSMainConnectionID(),
+                                                        (char *)ident.UTF8String, true);
+        MMLog("    Removed backup cursor | status=%s CGError=%d",
+              removeError == kCGErrorSuccess ? "success" : "failed", removeError);
+    } else if (cape || registered) {
+        MMLog("    Kept backup cursor | reason=unverified-restore");
+    }
 }
 
 void resetAllCursors(void) {
