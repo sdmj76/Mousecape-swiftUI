@@ -118,6 +118,7 @@ CGError NativeRegisterCursor(int cid, const char *name, bool global, bool instan
 #else
     const char *cursor = name ?: "(null)";
     if (!name || strlen(name) >= 128 || !seed || frames < 1 || frames > 512 || images.count < 1 || images.count > 64 ||
+        !isfinite(size.width) || !isfinite(size.height) || !isfinite(hotspot.x) || !isfinite(hotspot.y) ||
         size.width <= 0 || size.height <= 0 || hotspot.x < 0 || hotspot.y < 0 || hotspot.x >= size.width ||
         hotspot.y >= size.height || !isfinite(duration) || duration < 0) {
         MCLoggerWrite("Native registration | cursor=%s stage=validate-metadata status=rejected frames=%lu duration=%.9f reps=%lu size=%.2fx%.2f hotspot=%.2f,%.2f",

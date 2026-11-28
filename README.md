@@ -51,6 +51,7 @@ English | [中文](README_zh.md)
 ## Features
 
 - Customize Mac system cursors, supporting both static and animated cursors
+- Preserve longer animations with verified registration and a 24-frame compatibility fallback; see [full-frame animation support and validation scope](docs/full-frame-animations.md).
 - One-click conversion of Windows cursor formats (.cur / .ani), mapping 85% of macOS cursor types
 - Intuitive hotspot editing — drag the hotspot directly in the preview, or fine-tune with sliders and one-click centering
 - Animated/static cursor toggle — switch each theme between animated and static cursors, applied system-wide
