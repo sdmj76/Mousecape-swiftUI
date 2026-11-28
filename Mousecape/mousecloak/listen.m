@@ -8,8 +8,10 @@
 
 #import "listen.h"
 #import "apply.h"
+#import "backup.h"
 #import "AdaptiveCursorIPC/AdaptiveCursorIPC.h"
 #import <SystemConfiguration/SystemConfiguration.h>
+#import <CoreGraphics/CGSession.h>
 #import "MCPrefs.h"
 #import "MCDefs.h"
 #import "CGSCursor.h"
@@ -17,6 +19,63 @@
 #import <dispatch/dispatch.h>
 #include <string.h>
 #import "scale.h"
+
+// The WindowServer session UUID changes on every login. Persisting the UUID we
+// last prepared backups for lets the Helper distinguish "first start after
+// login" from a mid-session Helper restart.
+static NSString *MCLoginSessionIdentifier(void) {
+    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    if (!session) {
+        return nil;
+    }
+    NSDictionary *info = (__bridge_transfer NSDictionary *)session;
+
+    NSString *uuid = info[@"CGSSessionUniqueSessionUUID"];
+    if ([uuid isKindOfClass:NSString.class] && uuid.length > 0) {
+        return uuid;
+    }
+
+    NSNumber *auditID = info[@"kCGSSessionAuditIDKey"];
+    if ([auditID isKindOfClass:NSNumber.class]) {
+        return [NSString stringWithFormat:@"audit-%@", auditID];
+    }
+
+    NSNumber *securityID = info[@"kSCSecuritySessionID"];
+    if ([securityID isKindOfClass:NSNumber.class]) {
+        return [NSString stringWithFormat:@"security-%@", securityID];
+    }
+
+    return nil;
+}
+
+static BOOL MCLoginSessionWasHandled(void) {
+    NSString *current = MCLoginSessionIdentifier();
+    if (current.length == 0) {
+        return NO;
+    }
+    id handled = MCDefault(MCPreferencesLastStartupSessionKey);
+    return [handled isKindOfClass:NSString.class] && [handled isEqualToString:current];
+}
+
+static void MCMarkLoginSessionHandled(void) {
+    NSString *current = MCLoginSessionIdentifier();
+    if (current.length == 0) {
+        return;
+    }
+    MCSetDefault(current, MCPreferencesLastStartupSessionKey);
+    CFPreferencesSynchronize((__bridge CFStringRef)kMCDomain,
+                             kCFPreferencesCurrentUser,
+                             kCFPreferencesAnyHost);
+    MMLog("Session marker | session=%s status=handled", current.UTF8String);
+}
+
+static BOOL MCSystemBackupExists(void) {
+    bool registered = false;
+    MCIsCursorRegistered(CGSMainConnectionID(),
+                         (char *)backupStringForIdentifier(@"com.apple.coregraphics.Arrow").UTF8String,
+                         &registered);
+    return registered;
+}
 
 NSString *appliedCapePathForUser(NSString *user) {
     // Validate user - must not be empty or contain path separators
@@ -85,47 +144,76 @@ static BOOL MCShouldAttemptIPCRecoveryNow(void) {
 }
 
 // Prepare the per-process capability (or force a recovery probe) on a background
-// queue, then reapply the *current* saved cape on the main thread. Re-resolving
+// queue, then apply/reapply the *current* saved cape on the main thread. Re-resolving
 // the path prevents a slow probe from overwriting a cape the user selected while
 // preparation was in flight.
 static void MCReapplyCapeAfterIPCPreparation(const char *trigger, NSString *user,
-                                             NSTimeInterval startedAt, BOOL forceRecheck) {
+                                             NSTimeInterval startedAt, BOOL forceRecheck,
+                                             BOOL freshApply) {
     NSString *triggerName = trigger ? [NSString stringWithUTF8String:trigger] : @"unknown";
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         if (forceRecheck) {
-            MMLog("Session reapply | trigger=%s stage=recheck-ipc status=begin", triggerName.UTF8String);
+            MMLog("Session apply | trigger=%s stage=recheck-ipc status=begin", triggerName.UTF8String);
             MCIPCRegistrationStatus(true);
         } else {
-            MMLog("Session reapply | trigger=%s stage=prepare-ipc status=begin", triggerName.UTF8String);
+            MMLog("Session apply | trigger=%s stage=prepare-ipc status=begin", triggerName.UTF8String);
             MCIPCPrepareForLongAnimations();
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
             NSString *path = appliedCapePathForUser(user);
             if (!path) {
-                MMLog("Session reapply | trigger=%s stage=resolve-cape status=skipped reason=no-cape-path", triggerName.UTF8String);
+                MMLog("Session apply | trigger=%s stage=resolve-cape status=skipped reason=no-cape-path", triggerName.UTF8String);
                 return;
             }
-            MMLog("Session reapply | trigger=%s stage=apply-cape status=begin file=%s", triggerName.UTF8String, path.lastPathComponent.UTF8String);
-            BOOL success = applyCapeAtPathReapply(path);
-            MMLog("Session reapply | trigger=%s stage=apply-cape status=%s elapsed_ms=%.1f",
-                  triggerName.UTF8String, success ? "success" : "failed", (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
+
+            const char *mode = freshApply ? "fresh" : "reapply";
+            MMLog("Session apply | trigger=%s mode=%s stage=apply-cape status=begin file=%s",
+                  triggerName.UTF8String, mode, path.lastPathComponent.UTF8String);
+            BOOL success = freshApply ? applyCapeAtPath(path) : applyCapeAtPathReapply(path);
+
+            BOOL backupExists = freshApply ? MCSystemBackupExists() : NO;
+            if (freshApply && success && backupExists) {
+                MCMarkLoginSessionHandled();
+            }
+            MMLog("Session apply | trigger=%s mode=%s stage=apply-cape status=%s backup=%s elapsed_ms=%.1f",
+                  triggerName.UTF8String, mode, success ? "success" : "failed",
+                  freshApply ? (backupExists ? "present" : "missing") : "unchanged",
+                  (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
         });
     });
 }
 
 static void reapplySavedCape(const char *trigger, NSString *user) {
     NSTimeInterval startedAt = NSProcessInfo.processInfo.systemUptime;
-    MMLog("Session reapply | trigger=%s stage=resolve-cape status=begin", trigger);
+    MMLog("Session apply | trigger=%s stage=resolve-cape status=begin", trigger);
+
+    BOOL isStartup = strcmp(trigger, "helper-startup") == 0;
+    BOOL freshApply = NO;
+    if (isStartup) {
+        NSString *session = MCLoginSessionIdentifier();
+        BOOL handled = MCLoginSessionWasHandled();
+        // Only the first Helper start of a login session uses a fresh apply. A
+        // mid-session restart must not reset to defaults just to rebuild backups.
+        freshApply = session.length > 0 && !handled;
+        MMLog("Helper startup | session=%s first=%s",
+              session.length > 0 ? session.UTF8String : "(unknown)",
+              freshApply ? "yes" : "no");
+    }
+
     NSString *path = appliedCapePathForUser(user);
     if (!path) {
-        MMLog("Session reapply | trigger=%s stage=resolve-cape status=skipped reason=no-cape-path", trigger);
+        MMLog("Session apply | trigger=%s stage=resolve-cape status=skipped reason=no-cape-path", trigger);
+        if (freshApply) {
+            // Nothing to apply, but this was still the first startup of the
+            // session. Mark it handled so later Helper restarts use reapply.
+            MCMarkLoginSessionHandled();
+        }
         return;
     }
 
     BOOL longAnimation = NO;
     NSString *cachedStatus = MCIPCachedRegistrationStatus();
-    BOOL isStartup = strcmp(trigger, "helper-startup") == 0;
 
     // Only prepare/recover before applying when the first probe has not happened
     // yet, or when a recoverable failure may be retried. In the common verified
@@ -147,14 +235,23 @@ static void reapplySavedCape(const char *trigger, NSString *user) {
         MCIsRecoverableIPCStatus(cachedStatus) && MCShouldAttemptIPCRecoveryNow();
 
     if (needsPreparation || needsRecovery) {
-        MCReapplyCapeAfterIPCPreparation(trigger, user, startedAt, needsRecovery);
+        MCReapplyCapeAfterIPCPreparation(trigger, user, startedAt, needsRecovery, freshApply);
         return;
     }
 
-    MMLog("Session reapply | trigger=%s stage=apply-cape status=begin file=%s", trigger, path.lastPathComponent.UTF8String);
-    BOOL success = applyCapeAtPathReapply(path);
-    MMLog("Session reapply | trigger=%s stage=apply-cape status=%s elapsed_ms=%.1f",
-          trigger, success ? "success" : "failed", (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
+    const char *mode = freshApply ? "fresh" : "reapply";
+    MMLog("Session apply | trigger=%s mode=%s stage=apply-cape status=begin file=%s",
+          trigger, mode, path.lastPathComponent.UTF8String);
+    BOOL success = freshApply ? applyCapeAtPath(path) : applyCapeAtPathReapply(path);
+
+    BOOL backupExists = freshApply ? MCSystemBackupExists() : NO;
+    if (freshApply && success && backupExists) {
+        MCMarkLoginSessionHandled();
+    }
+    MMLog("Session apply | trigger=%s mode=%s stage=apply-cape status=%s backup=%s elapsed_ms=%.1f",
+          trigger, mode, success ? "success" : "failed",
+          freshApply ? (backupExists ? "present" : "missing") : "unchanged",
+          (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
 }
 
 static id observeSystemWake(void) {
@@ -168,6 +265,45 @@ static id observeSystemWake(void) {
             BOOL scaleRestored = setCursorScale(scale);
             MMLog("Wake recovery: cursor scale %.2fx update %s", scale, scaleRestored ? "succeeded" : "failed");
         }];
+}
+
+// A console user change can start a WindowServer session with no Mousecape
+// backups. Create them before reapplying the saved theme so the backup captures
+// system defaults rather than the theme. Existing sessions already have backups
+// and only need the reapply.
+static void reapplyForConsoleUserChange(NSString *user) {
+    if (!appliedCapePathForUser(user)) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            reapplySavedCape("console-user-change", user);
+        });
+        return;
+    }
+
+    NSString *session = MCLoginSessionIdentifier();
+    BOOL newSession = session.length > 0 && !MCLoginSessionWasHandled();
+    if (!newSession) {
+        if (session.length == 0) {
+            MMLog("Session backup | trigger=console-user-change status=skipped reason=no-session-identifier");
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            reapplySavedCape("console-user-change", user);
+        });
+        return;
+    }
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!MCSystemBackupExists()) {
+            MMLog("Session backup | trigger=console-user-change session=%s status=begin", session.UTF8String);
+            backupAllCursors();
+        }
+        BOOL backupExists = MCSystemBackupExists();
+        if (backupExists) {
+            MCMarkLoginSessionHandled();
+        } else {
+            MMLog("Session backup | trigger=console-user-change session=%s status=missing", session.UTF8String);
+        }
+        reapplySavedCape("console-user-change", user);
+    });
 }
 
 static void UserSpaceChanged(SCDynamicStoreRef	store, CFArrayRef changedKeys, void *info) {
@@ -186,7 +322,7 @@ static void UserSpaceChanged(SCDynamicStoreRef	store, CFArrayRef changedKeys, vo
         return;
     }
 
-    reapplySavedCape("console-user-change", (__bridge NSString *)currentConsoleUser);
+    reapplyForConsoleUserChange((__bridge NSString *)currentConsoleUser);
 
     setCursorScale(defaultCursorScale());
     MMLog("Cursor scale applied");
