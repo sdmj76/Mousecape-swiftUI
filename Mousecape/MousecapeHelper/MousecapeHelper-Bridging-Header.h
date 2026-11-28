@@ -16,6 +16,9 @@
 // Session monitoring
 #import "../mousecloak/listen.h"
 
+// High frame rate cursor capability detection (shared with the main app)
+#import "../mousecloak/AdaptiveCursorIPC/AdaptiveCursorIPC.h"
+
 // Cursor management
 void ResetCursorsToDefault(void);
 bool ApplyCapeAtPath(const char* path);

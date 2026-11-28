@@ -260,9 +260,13 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // Start session monitoring to keep cursors persistent
-        sessionMonitorStatus = String(cString: startSessionMonitor())
-        debugLog("Helper startup | session_monitor=\(sessionMonitorStatus)")
+        // Prewarm the high-frame-rate capability detection before the initial theme
+        // apply, so the first long-animation registration reuses the per-process
+        // cache instead of probing on the helper's main thread.
+        let capabilityPrewarm = Task.detached(priority: .utility) {
+            if let cached = MCIPCachedRegistrationStatus() { return cached }
+            return MCIPCRegistrationStatus(false)
+        }
 
         DistributedNotificationCenter.default().addObserver(
             self,
@@ -271,8 +275,6 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
 
-        AppearanceCapeSwitcher.shared.start()
-
         // Listen for menu bar visibility changes from main app
         DistributedNotificationCenter.default().addObserver(
             self,
@@ -280,6 +282,32 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
             name: NSNotification.Name("com.sdmj76.Mousecape.menuBarVisibilityChanged"),
             object: nil
         )
+
+        Task { @MainActor [weak self] in
+            let capability = await capabilityPrewarm.value
+            guard let self else { return }
+            debugLog("Helper IPC capability | status=\(capability)")
+
+            // Start session monitoring (this also applies the saved theme at startup)
+            // only after the capability result is cached.
+            self.sessionMonitorStatus = String(cString: startSessionMonitor())
+            debugLog("Helper startup | session_monitor=\(self.sessionMonitorStatus)")
+
+            AppearanceCapeSwitcher.shared.start()
+
+            // WindowServer may not be reachable yet on an early login. Retry in the
+            // background so a transient connection failure does not pin long
+            // animations to the 24-frame compatibility mode for this process.
+            if capability == "connection-unavailable" {
+                Task.detached(priority: .utility) {
+                    for _ in 0..<3 {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        let retry = MCIPCRegistrationStatus(true)
+                        if retry != "connection-unavailable" { break }
+                    }
+                }
+            }
+        }
     }
 
     @objc private func handleDebugModeChanged() {
