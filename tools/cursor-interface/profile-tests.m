@@ -14,11 +14,11 @@ static uint64_t target(uint64_t pc, const uint8_t *bytes) {
 }
 int main(int argc, const char **argv) { @autoreleasepool {
     if (argc != 2) return 2;
-    require(!NativeCursorProfileForBuild("25G242"), @"unknown build must fail closed");
-    require(!NativeCursorProfileForBuild("26B132"), @"adjacent build must fail closed");
-    require(!NativeCursorProfileForBuild(NULL), @"missing build must fail closed");
-    for (NSString *build in @[@"26C5035r", @"25G241", @"26B131"]) {
-        const NativeCursorProfile *p = NativeCursorProfileForBuild(build.UTF8String);
+    require(!NativeCursorReferenceProfileForBuild("25G242"), @"unlisted build has no reference fixture");
+    require(!NativeCursorReferenceProfileForBuild("26B132"), @"adjacent build has no reference fixture");
+    require(!NativeCursorReferenceProfileForBuild(NULL), @"missing reference name rejected");
+    for (NSString *build in @[@"26C5035r", @"25G241", @"26B131", @"24H241"]) {
+        const NativeCursorProfile *p = NativeCursorReferenceProfileForBuild(build.UTF8String);
         require(p != NULL, @"known profile missing");
         NSArray *tags = @[@"entry", @"port", @"ipc"];
         size_t lengths[] = {p->entryLength, p->connectionLength, p->ipcLength};
@@ -47,7 +47,14 @@ int main(int argc, const char **argv) { @autoreleasepool {
             if (i == 0) {
                 require(NativeCursorEntryLayoutMatches(p, data.bytes, data.length), @"captured layout mismatch");
                 require(!NativeCursorEntryLayoutMatches(p, data.bytes, data.length-4), @"truncated layout accepted");
-                if ([build isEqualToString:@"25G241"]) {
+                if ([build isEqualToString:@"24H241"]) {
+                    const uint8_t *bytes = data.bytes;
+                    require(!strcmp(p->entryName, "SLSRegisterCursorWithImages"), @"legacy entry name missing");
+                    require(target(0x18d041e64 + p->connectionOffset, bytes+p->connectionOffset) == 0x18cd725ac, @"wrong macOS 15 connection target");
+                    require(target(0x18d041e64 + p->ipcOffset, bytes+p->ipcOffset) == 0x18cd7c6cc, @"wrong macOS 15 IPC target");
+                    NativeCursorProfile stale = *p; stale.guardOffset = 0x1e0;
+                    require(!NativeCursorEntryLayoutMatches(&stale, bytes, data.length), @"Images2 guard accepted on legacy entry");
+                } else if ([build isEqualToString:@"25G241"]) {
                     const uint8_t *bytes = data.bytes;
                     require(target(0x18c5f60c0 + p->connectionOffset, bytes+p->connectionOffset) == 0x18c479b04, @"wrong target connection function");
                     require(target(0x18c5f60c0 + p->ipcOffset, bytes+p->ipcOffset) == 0x18c483e70, @"wrong target IPC function");
@@ -59,7 +66,7 @@ int main(int argc, const char **argv) { @autoreleasepool {
                     require(target(0x19b9ab058 + p->ipcOffset, bytes+p->ipcOffset) == 0x19b859254, @"wrong 26B131 IPC target");
                     NativeCursorProfile stale = *p; stale.ipcOffset = 0x450;
                     require(!NativeCursorEntryLayoutMatches(&stale, bytes, data.length), @"25G241 IPC offset accepted on 26B131");
-                    require(!NativeCursorCodeMatches(bytes, data.length, NativeCursorProfileForBuild("26C5035r")->entrySHA256), @"same-length different-build entry accepted");
+                    require(!NativeCursorCodeMatches(bytes, data.length, NativeCursorReferenceProfileForBuild("26C5035r")->entrySHA256), @"same-length different-build entry accepted");
                 }
             }
             ((uint8_t *)data.mutableBytes)[0] ^= 1;
@@ -68,5 +75,5 @@ int main(int argc, const char **argv) { @autoreleasepool {
         }
         printf("PASS: %s captured entry/connection/IPC, truncation and tampering rejection\n", build.UTF8String);
     }
-    puts("PASS: unknown build and stale IPC offset rejection"); return 0;
+    puts("PASS: reference-fixture lookup and stale IPC offset rejection"); return 0;
 }}

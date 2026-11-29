@@ -41,7 +41,32 @@ probe failure (`connection-unavailable` or `readback-failed`) is cached, the
 Helper retries it on startup, after a wake/display event, or before a new
 long-animation apply, and reapplies the saved theme when the retry succeeds.
 
+### macOS 15.x legacy Images layouts
+
+The legacy Images family used by macOS 15 follows the same implementation-based
+selection as Images2 on macOS 26/27. The running OS version, build number and UUID
+are not whitelists; reference build names identify captured fixtures only.
+Address relocations may differ while the normalized function structures match.
+All three functions and their named call targets must match before the existing
+24/25/206-frame live registration/readback test enables longer animations.
+
+Individual function extents come from Mach-O LC_FUNCTION_STARTS when available,
+with unwind metadata used only when that table is unavailable. This handles
+macOS 15 compact-unwind ranges that cover adjacent functions. Compatible 15.x
+builds can use the legacy family without adding each build number. A different
+instruction structure still needs a reviewed layout and otherwise uses the
+existing 24-frame compatibility fallback. The Debug IPC report can anchor
+SkyLight through the legacy entry when SLSRegisterCursorWithImages2 is absent.
+
 ## Validation scope and remaining work
+
+- On 2026-11-29, arm64 macOS 15.8.3 (24H241) target logs confirmed native
+  24/25/206-frame probes, including both resolution sheets. The app and Helper
+  both reached verified-native. A real theme applied 44 items with zero failures
+  and zero compatibility fallbacks; Arrow readback preserved 206 frames and
+  IBeam preserved 140 frames at approximately 30 fps. This confirms the reference
+  implementation on that machine; the generalized structure path, other 15.x
+  builds, 512-frame playback and wake/display recovery still need target testing.
 
 - On 2026-11-28, arm64 macOS 27.3 build 26C5047e (Xcode 27.2) passed
   Debug and Release builds of the paired implementation. A separate Release
@@ -83,7 +108,7 @@ tests also reject non-finite geometry, invalid timing, frame counts and hotspots
 before resolving a private interface.
 
 An optional fixture directory containing locally captured
-`BUILD-{entry,port,ipc}.bin` files for the three reference builds can be passed as
+`BUILD-{entry,port,ipc}.bin` files for the four reference builds can be passed as
 the first argument to also run `profile-tests.m`. Captured OS code is not bundled.
 
 For live registration/readback, run

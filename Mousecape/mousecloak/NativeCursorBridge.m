@@ -7,8 +7,10 @@
 #import <string.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <mach/mach_vm.h>
+#import <mach-o/loader.h>
 #import <libunwind.h>
 #import "NativeCursorProfiles.h"
+#import "NativeCursorFunctionStarts.h"
 #if defined(__arm64__)
 typedef mach_port_t (*ConnectionPort)(int);
 typedef CGError (*RegisterIPC)(mach_port_t,const char*,uint32_t,uint32_t,float,float,float,float,uint32_t,float,const int32_t*,uint32_t,const uint32_t*,uint32_t,int*);
@@ -31,35 +33,87 @@ static BOOL copyCode(const void *address, size_t length, uint8_t buffer[2048]) {
                                  (mach_vm_address_t)buffer, &copied) == KERN_SUCCESS && copied == length;
 }
 
-// For relocated code, require the exact named function and its actual extent.
+static NSData *copyImageBytes(uint64_t address, size_t length) {
+    if (!address || !length || length > 4 * 1024 * 1024 || address > UINT64_MAX - length) return nil;
+    NSMutableData *data = [NSMutableData dataWithLength:length];
+    mach_vm_size_t copied = 0;
+    return mach_vm_read_overwrite(mach_task_self(), address, length,
+        (mach_vm_address_t)data.mutableBytes, &copied) == KERN_SUCCESS && copied == length ? data : nil;
+}
+
+static NSData *copyFunctionStarts(void *imageBase) {
+    uint64_t base = (uintptr_t)imageBase;
+    NSData *headerBytes = copyImageBytes(base, sizeof(struct mach_header_64));
+    struct mach_header_64 header = {0};
+    if (headerBytes) memcpy(&header, headerBytes.bytes, sizeof header);
+    if (header.magic != MH_MAGIC_64 || header.sizeofcmds > 4 * 1024 * 1024 || header.ncmds > 65536) return nil;
+    NSData *commands = copyImageBytes(base + sizeof header, header.sizeofcmds);
+    if (!commands) return nil;
+    uint64_t textVM = 0, linkVM = 0, linkSize = 0, linkOffset = 0;
+    uint64_t startsOffset = 0, startsSize = 0;
+    BOOL hasText = NO, hasLink = NO;
+    size_t offset = 0;
+    for (uint32_t i = 0; i < header.ncmds; ++i) {
+        if (offset > commands.length || commands.length - offset < sizeof(struct load_command)) return nil;
+        const struct load_command *command = (const void *)((const uint8_t *)commands.bytes + offset);
+        if (command->cmdsize < sizeof(*command) || command->cmdsize > commands.length - offset) return nil;
+        if (command->cmd == LC_SEGMENT_64 && command->cmdsize >= sizeof(struct segment_command_64)) {
+            const struct segment_command_64 *segment = (const void *)command;
+            if (!strncmp(segment->segname, "__TEXT", 16)) { textVM = segment->vmaddr; hasText = YES; }
+            if (!strncmp(segment->segname, "__LINKEDIT", 16)) {
+                linkVM = segment->vmaddr; linkSize = segment->vmsize;
+                linkOffset = segment->fileoff; hasLink = YES;
+            }
+        } else if (command->cmd == LC_FUNCTION_STARTS && command->cmdsize >= sizeof(struct linkedit_data_command)) {
+            const struct linkedit_data_command *data = (const void *)command;
+            startsOffset = data->dataoff; startsSize = data->datasize;
+        }
+        offset += command->cmdsize;
+    }
+    if (!hasText || !hasLink || !startsSize || startsOffset < linkOffset ||
+        startsOffset - linkOffset > linkSize || startsSize > linkSize - (startsOffset - linkOffset)) return nil;
+    uint64_t linkBase = linkVM + (base - textVM);
+    if (startsOffset - linkOffset > UINT64_MAX - linkBase) return nil;
+    return copyImageBytes(linkBase + startsOffset - linkOffset, (size_t)startsSize);
+}
+
+// Structural matching is independent of the OS build. Prefer individual Mach-O
+// function starts; unwind ranges are only a fallback when that table is absent.
 static BOOL matchesLayout(void *address, const char *name, const uint8_t *bytes,
-                          size_t length, const char *digest) {
+                          size_t length, const char *digest, NSData *functionStarts) {
     Dl_info symbol;
     if (!dladdr(address, &symbol) || symbol.dli_saddr != address || !symbol.dli_sname ||
         strcmp(symbol.dli_sname, name)) return NO;
-    unw_context_t context;
-    unw_cursor_t cursor;
-    unw_proc_info_t bounds;
     uintptr_t start = (uintptr_t)address;
-    if (unw_getcontext(&context) || unw_init_local(&cursor, &context) ||
-        unw_set_reg(&cursor, UNW_REG_IP, start + 4) || unw_get_proc_info(&cursor, &bounds) ||
-        bounds.start_ip != start || bounds.end_ip != start + length) return NO;
+    if (functionStarts) {
+        if (!NativeCursorFunctionStartsMatch(functionStarts.bytes, functionStarts.length,
+            (uintptr_t)symbol.dli_fbase, start, length)) return NO;
+    } else {
+        unw_context_t context;
+        unw_cursor_t cursor;
+        unw_proc_info_t bounds;
+        if (unw_getcontext(&context) || unw_init_local(&cursor, &context) ||
+            unw_set_reg(&cursor, UNW_REG_IP, start + 4) || unw_get_proc_info(&cursor, &bounds) ||
+            bounds.start_ip != start || bounds.end_ip != start + length) return NO;
+    }
     return NativeCursorLayoutDigestMatches(bytes, length, digest);
 }
 
 static const char *resolveNativeCursorRegistration(void *library) {
-    const char *entryName = "SLSRegisterCursorWithImages2";
-    uint8_t *entry = dlsym(library, entryName);
-    if (!entry) return "entry-symbol-missing";
-    Dl_info image;
-    if (!dladdr(entry, &image)) return "entry-image-missing";
-
+    BOOL foundEntry = NO;
     uint8_t entryCode[2048], portCode[2048], ipcCode[2048];
     for (size_t i = 0; i < sizeof nativeCursorProfiles / sizeof nativeCursorProfiles[0]; ++i) {
         const NativeCursorProfile *p = &nativeCursorProfiles[i];
+        const char *entryName = p->entryName;
+        uint8_t *entry = dlsym(library, entryName);
+        if (!entry) continue;
+        foundEntry = YES;
+        Dl_info image;
+        if (!dladdr(entry, &image)) continue;
         if (!copyCode(entry, p->entryLength, entryCode) ||
             !NativeCursorEntryLayoutMatches(p, entryCode, p->entryLength)) continue;
-        BOOL structural = matchesLayout(entry, entryName, entryCode, p->entryLength, p->layout->entry);
+        NSData *functionStarts = copyFunctionStarts(image.dli_fbase);
+        BOOL structural = matchesLayout(entry, entryName, entryCode, p->entryLength, p->layout->entry, functionStarts);
         BOOL exact = NativeCursorCodeMatches(entryCode, p->entryLength, p->entrySHA256);
         if (!structural && !exact) continue;
 
@@ -71,19 +125,22 @@ static const char *resolveNativeCursorRegistration(void *library) {
             !copyCode(port, p->connectionLength, portCode) || !copyCode(send, p->ipcLength, ipcCode)) continue;
 
         structural = structural &&
-            matchesLayout(port, "CGSGetConnectionPortById", portCode, p->connectionLength, p->layout->connection) &&
-            matchesLayout(send, "_CGSRegisterCursorImages", ipcCode, p->ipcLength, p->layout->ipc);
+            matchesLayout(port, "CGSGetConnectionPortById", portCode, p->connectionLength, p->layout->connection, functionStarts) &&
+            matchesLayout(send, "_CGSRegisterCursorImages", ipcCode, p->ipcLength, p->layout->ipc, functionStarts);
         if (!structural && !(exact &&
             NativeCursorCodeMatches(portCode, p->connectionLength, p->connectionSHA256) &&
             NativeCursorCodeMatches(ipcCode, p->ipcLength, p->ipcSHA256))) continue;
 
-        MCLoggerWrite("Full-frame probe | stage=resolve-ipc-targets match=%s reference=%s",
-                      structural ? "structure" : "exact", p->build);
+        MCLoggerWrite("Full-frame probe | stage=resolve-ipc-targets match=%s family=%s reference=%s entry=%s boundaries=%s",
+                      structural ? "structure" : "exact",
+                      !strcmp(entryName, "SLSRegisterCursorWithImages") ? "legacy-images" : "images2",
+                      p->referenceBuild, entryName,
+                      structural ? (functionStarts ? "function-starts" : "unwind") : "fingerprint");
         connectionPort = (ConnectionPort)port;
         registerIPC = (RegisterIPC)send;
         return "available";
     }
-    return "unsupported-layout";
+    return foundEntry ? "unsupported-layout" : "entry-symbol-missing";
 }
 
 #endif

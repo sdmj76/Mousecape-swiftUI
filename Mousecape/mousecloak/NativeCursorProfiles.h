@@ -1,6 +1,8 @@
-// Exact-build profiles from captured arm64 SkyLight code, not version ranges.
+// Reference implementations from captured arm64 SkyLight code. Runtime selection
+// checks code structure and live readback, never an OS build/version whitelist.
 // 25G241 registration/readback confirmed by target logs; 26B131 remains beta
 // pending target-machine registration/readback (captured code verified).
+// macOS 15 uses the legacy Images family; 24H241 is its reference capture.
 #pragma once
 #include <CommonCrypto/CommonDigest.h>
 #include <stdbool.h>
@@ -23,9 +25,14 @@ static const NativeCursorLayout images2LayoutB = {
     "35d591e7523372e34b1cba3d27101970d76fc68ec3380eed74d6ce0c02b26a85",
     "6f30f72e5f08bb9c9e2474d4303e6b8eb61549d81fcb0636c1f89e20e1210a41"
 };
+static const NativeCursorLayout legacyImagesLayout = {
+    "ce15570c73d035edaa673b21016c5722b84e0d976feb741aa68655313e7572aa",
+    "35d591e7523372e34b1cba3d27101970d76fc68ec3380eed74d6ce0c02b26a85",
+    "3c41feb0abda936ad8d282082c66eb00c12f53271656026561137bf7f3d7106b"
+};
 
 typedef struct {
-    const char *build;
+    const char *referenceBuild;
     size_t entryLength, connectionOffset, ipcOffset;
     uint32_t guardBranch;
     const char *entrySHA256;
@@ -34,27 +41,39 @@ typedef struct {
     size_t ipcLength;
     const char *ipcSHA256;
     const NativeCursorLayout *layout;
+    const char *entryName;
+    size_t guardOffset;
+    uint32_t guardSubtract;
 } NativeCursorProfile;
 
 static const NativeCursorProfile nativeCursorProfiles[] = {
     {"26C5035r", 1160, 0x120, 0x468, 0x540005a3,
      "4a6c8dbf457ee7b2123ca3eeb87a046f57e8416e01bd073e289d71fe3cbd0773",
      196, "208723f215a2bc675a11a6e4d3b9eb00ded32904bba38e00fb0fa39979922726",
-     704, "ba838e342d1f642d6131bea050a856d5ec5e272752fb48fb61a17843cc1387c1", &images2LayoutA},
+     704, "ba838e342d1f642d6131bea050a856d5ec5e272752fb48fb61a17843cc1387c1", &images2LayoutA,
+     "SLSRegisterCursorWithImages2", 0x1e0, 0xd1006668},
     {"25G241", 1136, 0x120, 0x450, 0x54000603,
      "d3d348d5f2e0f7c40af41f67f0e97fcf5080d71d6459a96d9ef30e7526423aa7",
      264, "959abfca491c08a449d1515ed9106a0d304e787ced6947fdf7451e5c4a6ea460",
-     704, "f1073a34a53455605a4f3cc95ca8114b3b8d3ab72e7f189fdb436441cf0fcd9b", &images2LayoutB},
+     704, "f1073a34a53455605a4f3cc95ca8114b3b8d3ab72e7f189fdb436441cf0fcd9b", &images2LayoutB,
+     "SLSRegisterCursorWithImages2", 0x1e0, 0xd1006668},
     {"26B131", 1160, 0x120, 0x468, 0x540005a3,
      "c8e576cdc8b0423d9698070ad113c4ac94fc56b63d5dcd0c25061e1412f4cdaa",
      196, "89e63c4f14b904ed8620e129baae9185d52dd1691075e1cf1c6605557f63da59",
-     704, "ac9541256994a038a3d6ce8985302617f2aa837a6572d5a569c9e8d5db77f7a4", &images2LayoutA},
+     704, "ac9541256994a038a3d6ce8985302617f2aa837a6572d5a569c9e8d5db77f7a4", &images2LayoutA,
+     "SLSRegisterCursorWithImages2", 0x1e0, 0xd1006668},
+    {"24H241", 804, 0x2c8, 0x304, 0x54000683,
+     "f2a6d566a350440377c388c156c233703123aceef7c52da125743981e72ed855",
+     264, "2dfe46aaea3aef0523d52dd49cb709753e8b601f820723cb96877caf6c29c1b7",
+     696, "488b7d0ba411b852eda2f3526e1135223b723b8a93ef85c76b47012b5e965434", &legacyImagesLayout,
+     "SLSRegisterCursorWithImages", 0x84, 0xd1006488},
 };
 
-static inline const NativeCursorProfile *NativeCursorProfileForBuild(const char *build) {
+// Reference-fixture lookup for offline tests; not used by runtime selection.
+static inline const NativeCursorProfile *NativeCursorReferenceProfileForBuild(const char *build) {
     if (!build) return NULL;
     for (size_t i = 0; i < sizeof(nativeCursorProfiles)/sizeof(nativeCursorProfiles[0]); ++i)
-        if (!strcmp(build, nativeCursorProfiles[i].build)) return &nativeCursorProfiles[i];
+        if (!strcmp(build, nativeCursorProfiles[i].referenceBuild)) return &nativeCursorProfiles[i];
     return NULL;
 }
 
@@ -97,12 +116,13 @@ static inline bool NativeCursorLayoutDigestMatches(const uint8_t *bytes, size_t 
 
 static inline bool NativeCursorEntryLayoutMatches(const NativeCursorProfile *profile,
                                                    const uint8_t *bytes, size_t length) {
-    if (!profile || !bytes || length != profile->entryLength || length < 0x1ec ||
-        profile->connectionOffset + 4 > length || profile->ipcOffset + 4 > length) return false;
+    if (!profile || !bytes || length != profile->entryLength || length < 12 ||
+        profile->guardOffset > length - 12 || profile->connectionOffset > length - 4 ||
+        profile->ipcOffset > length - 4) return false;
     uint32_t guards[3], connection, ipc;
-    memcpy(guards, bytes + 0x1e0, sizeof guards);
+    memcpy(guards, bytes + profile->guardOffset, sizeof guards);
     memcpy(&connection, bytes + profile->connectionOffset, 4);
     memcpy(&ipc, bytes + profile->ipcOffset, 4);
-    return guards[0] == 0xd1006668 && guards[1] == 0xb100611f && guards[2] == profile->guardBranch &&
+    return guards[0] == profile->guardSubtract && guards[1] == 0xb100611f && guards[2] == profile->guardBranch &&
            (connection & 0xfc000000) == 0x94000000 && (ipc & 0xfc000000) == 0x94000000;
 }

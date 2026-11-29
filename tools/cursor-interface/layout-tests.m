@@ -45,21 +45,21 @@ int main(void) { @autoreleasepool {
         const NativeCursorProfile *profile = &nativeCursorProfiles[i];
         NSMutableData *data = [NSMutableData dataWithLength:profile->entryLength];
         uint32_t *words = data.mutableBytes;
-        words[0x1e0 / 4] = 0xd1006668;
-        words[0x1e4 / 4] = 0xb100611f;
-        words[0x1e8 / 4] = profile->guardBranch;
+        words[profile->guardOffset / 4] = profile->guardSubtract;
+        words[profile->guardOffset / 4 + 1] = 0xb100611f;
+        words[profile->guardOffset / 4 + 2] = profile->guardBranch;
         words[profile->connectionOffset / 4] = 0x94000000;
         words[profile->ipcOffset / 4] = 0x94000000;
         require(NativeCursorEntryLayoutMatches(profile, data.bytes, data.length), "synthetic guard layout");
         require(!NativeCursorEntryLayoutMatches(profile, data.bytes, data.length - 4), "entry truncation rejected");
-        words[0x1e8 / 4] ^= 1;
+        words[profile->guardOffset / 4 + 2] ^= 1;
         require(!NativeCursorEntryLayoutMatches(profile, data.bytes, data.length), "guard change rejected");
-        words[0x1e8 / 4] ^= 1;
+        words[profile->guardOffset / 4 + 2] ^= 1;
         words[profile->ipcOffset / 4] = 0xd503201f;
         require(!NativeCursorEntryLayoutMatches(profile, data.bytes, data.length), "missing IPC call rejected");
     }
-    require(!NativeCursorProfileForBuild(NULL), "missing build rejected");
-    require(!NativeCursorProfileForBuild("unknown"), "unknown build rejected");
+    require(!NativeCursorReferenceProfileForBuild(NULL), "missing build rejected");
+    require(!NativeCursorReferenceProfileForBuild("unknown"), "unknown build rejected");
     puts("PASS: synthetic layout normalization, relocation, tampering and guard validation");
     return 0;
 }}

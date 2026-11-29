@@ -10,6 +10,10 @@ xcrun clang -fobjc-arc -Wno-deprecated-declarations -framework Foundation \
     -I "$core" "$script_dir/layout-tests.m" -o "$test_dir/layout-tests"
 "$test_dir/layout-tests"
 
+xcrun clang -Wall -Wextra -Werror -I "$core" \
+    "$script_dir/function-start-tests.c" -o "$test_dir/function-start-tests"
+"$test_dir/function-start-tests"
+
 xcrun clang -fobjc-arc -Wno-deprecated-declarations -framework Cocoa -framework CoreGraphics \
     -I "$core" "$script_dir/input-tests.m" "$core/NativeCursorBridge.m" \
     "$core/MCLogger.m" -o "$test_dir/input-tests"
