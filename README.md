@@ -135,7 +135,7 @@ Mousecape offers two `display / editing` modes, switchable via Settings > Appear
 
 > **.cape** is Mousecape's proprietary cursor format, containing a complete set of cursors in one file
 >
-> **Note:** Cape files saved with v1.1.0+ use HEIF image format and may not be compatible with older versions of Mousecape. Existing cape files will be automatically upgraded to the new format when saved.
+> **Note:** Cape files saved with v1.1.0+ store cursor images as HEIF when the Mac provides a HEIC encoder, falling back to PNG on Macs without one (common on older Intel models and some OpenCore Legacy Patcher setups). HEIF capes may not be compatible with older versions of Mousecape. Existing cape files will be automatically upgraded to the new format when saved.
 
 </details>
 <br>
