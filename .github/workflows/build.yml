@@ -26,7 +26,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    # xcode-27 镜像：macOS 27 + Xcode 27.x（仅 arm64 主机，已 GA）。
+    # 工程不覆盖 ARCHS，仍按 ARCHS_STANDARD 产出 arm64 + x86_64 的 Universal Binary。
+    runs-on: xcode-27
 
     # 人工闸门：job 启动后挂起，等到 environment 的 required reviewer 点 Approve
     # 才会继续。PRIVATE_REPO_TOKEN 存放在该 environment 下（环境 secret），
@@ -56,23 +58,35 @@ jobs:
           path: |
             ~/Library/Developer/Xcode/DerivedData
             ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-xcode-${{ matrix.configuration }}-${{ hashFiles('**/*.xcodeproj/project.pbxproj') }}
+          # key 里带上镜像代号（xcode-27），避免复用旧 toolchain 产生的 DerivedData
+          key: ${{ runner.os }}-xcode-27-${{ matrix.configuration }}-${{ hashFiles('**/*.xcodeproj/project.pbxproj') }}
           restore-keys: |
-            ${{ runner.os }}-xcode-${{ matrix.configuration }}-
-            ${{ runner.os }}-xcode-
+            ${{ runner.os }}-xcode-27-${{ matrix.configuration }}-
+            ${{ runner.os }}-xcode-27-
 
-      - name: Select Xcode 26
+      - name: Select latest Xcode
         run: |
-          # 列出可用的 Xcode 版本
-          ls /Applications/ | grep Xcode
-          # 选择最新的 Xcode 26.x
-          XCODE_PATH=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -1)
-          echo "Selected: $XCODE_PATH"
-          sudo xcode-select -s "$XCODE_PATH"
-          # 移除默认 Xcode.app 符号链接，避免 toolchain 路径冲突
-          if [ -e /Applications/Xcode.app ]; then
-            sudo mv /Applications/Xcode.app /Applications/Xcode_default_backup.app
+          # 列出镜像中已安装的 Xcode（含符号链接别名）
+          ls -d /Applications/Xcode*.app
+          # 按 version.plist 里的 CFBundleShortVersionString 取最高版本，
+          # 不硬编码小版本；跳过 Xcode_27.x.0.app 这类指向真实目录的符号链接。
+          tmp=$(mktemp)
+          for app in /Applications/Xcode*.app; do
+            [ -L "$app" ] && continue
+            ver=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/version.plist" 2>/dev/null) || continue
+            printf '%s %s\n' "$ver" "$app" >> "$tmp"
+          done
+          XCODE_LINE=$(sort -V "$tmp" | tail -1)
+          rm -f "$tmp"
+          if [ -z "$XCODE_LINE" ]; then
+            echo "::error::No Xcode installation found in /Applications"
+            exit 1
           fi
+          XCODE_PATH=$(printf '%s' "$XCODE_LINE" | cut -d' ' -f2-)
+          echo "Selected: $XCODE_LINE"
+          sudo xcode-select -s "$XCODE_PATH"
+          # 让后续步骤（xcodebuild / xcrun）统一使用选中的 toolchain
+          echo "DEVELOPER_DIR=$XCODE_PATH" >> "$GITHUB_ENV"
           xcodebuild -version
 
       - name: Offline cursor registration checks
