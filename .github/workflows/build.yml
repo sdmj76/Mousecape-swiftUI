@@ -16,13 +16,26 @@ on:
   workflow_dispatch:
 
 # 并发控制
+# 用 PR 号做 key：同一分支的 push run 与 PR run 互不取消，避免审批请求被误撤
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: macos-26
+
+    # 人工闸门：job 启动后挂起，等到 environment 的 required reviewer 点 Approve
+    # 才会继续。PRIVATE_REPO_TOKEN 存放在该 environment 下（环境 secret），
+    # 审批通过前不会被注入，因此未审批的 run 拿不到私有子模块。
+    environment: core-build
+
+    # fork PR 永远拿不到 environment secret，直接跳过，避免挂一个永远等不到的审批
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     strategy:
@@ -34,7 +47,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           submodules: recursive
-          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN || github.token }}
 
 
       - name: Cache Xcode DerivedData
