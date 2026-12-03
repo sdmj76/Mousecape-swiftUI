@@ -58,6 +58,14 @@ instruction structure still needs a reviewed layout and otherwise uses the
 existing 24-frame compatibility fallback. The Debug IPC report can anchor
 SkyLight through the legacy entry when SLSRegisterCursorWithImages2 is absent.
 
+This adds one reviewed layout to the existing three-function validation path; it
+does not add a new IPC entry point or widen what can be called without the live
+24/25/206-frame registration/readback gate. Selection still requires the exact
+symbol names, individual function extents and relocation-normalized structure of
+the entry, connection and IPC functions. If any of those checks fails, the app
+keeps the 24-frame compatibility copy; no executable memory or system file is
+modified.
+
 ## Validation scope and remaining work
 
 - On 2026-11-29, arm64 macOS 15.8.3 (24H241) target logs confirmed native
@@ -105,7 +113,10 @@ These use synthetic instructions and do not require captured OS binaries,
 WindowServer or cursor registration. They check address normalization and reject
 changed opcodes, internal branches, guards, truncated and oversized input. Input
 tests also reject non-finite geometry, invalid timing, frame counts and hotspots
-before resolving a private interface.
+before resolving a private interface. Synthetic Mach-O headers and load commands
+cover LC_FUNCTION_STARTS discovery, ASLR slides, truncated or oversized metadata
+and missing segments, plus individual function extents from the starts table
+(including the macOS 15 merged-unwind case).
 
 An optional fixture directory containing locally captured
 `BUILD-{entry,port,ipc}.bin` files for the four reference builds can be passed as
@@ -113,6 +124,8 @@ the first argument to also run `profile-tests.m`. Captured OS code is not bundle
 
 For live registration/readback, run
 `zsh tools/cursor-interface/检查光标接口.command` in a logged-in desktop session.
+It reports the resolved SkyLight entry family (`sls_register_entry`) and whether
+the entry extent came from LC_FUNCTION_STARTS or unwind metadata (`boundary=`).
 The Debug Mode setting also collects local registration logs and an IPC survey
 (`report.json` and `disassembly.txt`). The survey is static diagnostic evidence;
 its candidate addresses do not independently establish a safe ABI or successful

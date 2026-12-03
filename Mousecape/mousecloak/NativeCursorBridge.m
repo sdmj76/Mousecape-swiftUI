@@ -46,35 +46,14 @@ static NSData *copyFunctionStarts(void *imageBase) {
     NSData *headerBytes = copyImageBytes(base, sizeof(struct mach_header_64));
     struct mach_header_64 header = {0};
     if (headerBytes) memcpy(&header, headerBytes.bytes, sizeof header);
-    if (header.magic != MH_MAGIC_64 || header.sizeofcmds > 4 * 1024 * 1024 || header.ncmds > 65536) return nil;
+    if (header.magic != MH_MAGIC_64 || !header.sizeofcmds ||
+        header.sizeofcmds > NativeCursorMaxFunctionStarts) return nil;
     NSData *commands = copyImageBytes(base + sizeof header, header.sizeofcmds);
     if (!commands) return nil;
-    uint64_t textVM = 0, linkVM = 0, linkSize = 0, linkOffset = 0;
-    uint64_t startsOffset = 0, startsSize = 0;
-    BOOL hasText = NO, hasLink = NO;
-    size_t offset = 0;
-    for (uint32_t i = 0; i < header.ncmds; ++i) {
-        if (offset > commands.length || commands.length - offset < sizeof(struct load_command)) return nil;
-        const struct load_command *command = (const void *)((const uint8_t *)commands.bytes + offset);
-        if (command->cmdsize < sizeof(*command) || command->cmdsize > commands.length - offset) return nil;
-        if (command->cmd == LC_SEGMENT_64 && command->cmdsize >= sizeof(struct segment_command_64)) {
-            const struct segment_command_64 *segment = (const void *)command;
-            if (!strncmp(segment->segname, "__TEXT", 16)) { textVM = segment->vmaddr; hasText = YES; }
-            if (!strncmp(segment->segname, "__LINKEDIT", 16)) {
-                linkVM = segment->vmaddr; linkSize = segment->vmsize;
-                linkOffset = segment->fileoff; hasLink = YES;
-            }
-        } else if (command->cmd == LC_FUNCTION_STARTS && command->cmdsize >= sizeof(struct linkedit_data_command)) {
-            const struct linkedit_data_command *data = (const void *)command;
-            startsOffset = data->dataoff; startsSize = data->datasize;
-        }
-        offset += command->cmdsize;
-    }
-    if (!hasText || !hasLink || !startsSize || startsOffset < linkOffset ||
-        startsOffset - linkOffset > linkSize || startsSize > linkSize - (startsOffset - linkOffset)) return nil;
-    uint64_t linkBase = linkVM + (base - textVM);
-    if (startsOffset - linkOffset > UINT64_MAX - linkBase) return nil;
-    return copyImageBytes(linkBase + startsOffset - linkOffset, (size_t)startsSize);
+    NativeCursorFunctionStartsLocation location = {0};
+    if (!NativeCursorFindFunctionStarts(headerBytes.bytes, headerBytes.length,
+        commands.bytes, commands.length, base, &location)) return nil;
+    return copyImageBytes(location.address, location.length);
 }
 
 // Structural matching is independent of the OS build. Prefer individual Mach-O
@@ -166,6 +145,22 @@ const char *NativeCursorFullFrameStatus(void) {
 
 BOOL NativeCursorSupportsFullFrames(void) {
     return strcmp(NativeCursorFullFrameStatus(), "available") == 0;
+}
+
+BOOL NativeCursorFunctionLength(const void *function, size_t *length) {
+#if defined(__arm64__)
+    if (!function || !length) return NO;
+    Dl_info image = {0};
+    if (!dladdr(function, &image) || !image.dli_fbase) return NO;
+    NSData *functionStarts = copyFunctionStarts(image.dli_fbase);
+    if (!functionStarts) return NO;
+    return NativeCursorFunctionStartsLength(functionStarts.bytes, functionStarts.length,
+        (uintptr_t)image.dli_fbase, (uintptr_t)function, length);
+#else
+    (void)function;
+    (void)length;
+    return NO;
+#endif
 }
 
 CGError NativeRegisterCursor(int cid, const char *name, bool global, bool instantly, CGSize size,
