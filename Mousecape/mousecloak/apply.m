@@ -13,6 +13,7 @@
 #import "NSBitmapImageRep+ColorSpace.h"
 #import "MCDefs.h"
 #import "AdaptiveCursorIPC/AdaptiveCursorIPC.h"
+#import <sys/sysctl.h>
 
 static const NSUInteger systemCursorFrameLimit = 24;
 
@@ -61,6 +62,74 @@ BOOL MCCapeContainsLongAnimationAtPath(NSString * _Nullable path) {
         }
     }
     return NO;
+}
+
+static BOOL MCIsMacBookNeoOnTahoe(void) {
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26) {
+        return NO;
+    }
+
+    char model[128] = {0};
+    size_t modelSize = sizeof(model);
+    return sysctlbyname("hw.model", model, &modelSize, NULL, 0) == 0 &&
+           strcmp(model, "Mac17,5") == 0;
+}
+
+static NSArray *MCPadCursorImages(NSArray *images, NSUInteger frameCount, CGSize *size) {
+    const CGFloat minimumPointSize = 96.0;
+    if (size->width <= 0 || size->height <= 0 ||
+        (size->width >= minimumPointSize && size->height >= minimumPointSize) ||
+        frameCount == 0) {
+        return nil;
+    }
+
+    CGSize paddedSize = CGSizeMake(MAX(minimumPointSize, size->width),
+                                   MAX(minimumPointSize, size->height));
+    NSMutableArray *paddedImages = [NSMutableArray arrayWithCapacity:images.count];
+    for (id object in images) {
+        CGImageRef image = (__bridge CGImageRef)object;
+        size_t imageWidth = CGImageGetWidth(image);
+        size_t imageHeight = CGImageGetHeight(image);
+        if (imageWidth == 0 || imageHeight == 0 || imageHeight % frameCount != 0) {
+            return nil;
+        }
+
+        size_t frameHeight = imageHeight / frameCount;
+        CGFloat scaleX = (CGFloat)imageWidth / size->width;
+        CGFloat scaleY = (CGFloat)frameHeight / size->height;
+        if (!isfinite(scaleX) || !isfinite(scaleY) || scaleX < 1 || scaleY < 1 ||
+            fabs(scaleX - scaleY) > 0.5 || scaleX > 16 || scaleY > 16) {
+            return nil;
+        }
+
+        size_t paddedWidth = (size_t)ceil(paddedSize.width * scaleX);
+        size_t paddedFrameHeight = (size_t)ceil(paddedSize.height * scaleY);
+        if (paddedWidth > 8192 || paddedFrameHeight > 8192 / frameCount) {
+            return nil;
+        }
+        size_t paddedHeight = paddedFrameHeight * frameCount;
+        CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef bitmap = CGBitmapContextCreate(NULL, paddedWidth, paddedHeight, 8,
+                                                     paddedWidth * 4, colorSpace,
+                                                     kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+        CGColorSpaceRelease(colorSpace);
+        if (!bitmap) {
+            return nil;
+        }
+
+        CGContextClearRect(bitmap, CGRectMake(0, 0, paddedWidth, paddedHeight));
+        CGContextSetInterpolationQuality(bitmap, kCGInterpolationNone);
+        CGContextDrawImage(bitmap, CGRectMake(0, 0, imageWidth, imageHeight), image);
+        CGImageRef padded = CGBitmapContextCreateImage(bitmap);
+        CGContextRelease(bitmap);
+        if (!padded) {
+            return nil;
+        }
+        [paddedImages addObject:(__bridge_transfer id)padded];
+    }
+
+    *size = paddedSize;
+    return paddedImages;
 }
 
 // Helper function to check if cursor type should be mirrored in left-hand mode
@@ -393,6 +462,19 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
         }
         images = staticImages;
         applyFrameCount = 1;
+    }
+
+    if (!restore && MCIsMacBookNeoOnTahoe()) {
+        CGSize paddedSize = size;
+        NSArray *paddedImages = MCPadCursorImages(images, applyFrameCount, &paddedSize);
+        if (paddedImages) {
+            MMLog("Applying MacBook Neo cursor canvas padding (%.1fx%.1f -> %.1fx%.1f points)",
+                  size.width, size.height, paddedSize.width, paddedSize.height);
+            if (applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue, hotSpot,
+                                         paddedSize, paddedImages, identifier, 0)) {
+                return YES;
+            }
+        }
     }
 
     return applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue, hotSpot, size, images, identifier, 0);
