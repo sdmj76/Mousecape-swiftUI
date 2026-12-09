@@ -32,7 +32,7 @@ const CGFloat   MCMaxHotspotValue                    = 31.99;
 // Cursor import limits
 // Personal native full-frame adaptation: preserve long source animations.
 const NSUInteger MCMaxFrameCount                     = 512;
-const NSInteger  MCMaxImportSize                     = 512;
+const NSInteger  MCMaxImportSize                     = 1024;
 
 const CGFloat   MCCursorCreatorVersion               = 2.0;
 const CGFloat   MCCursorParserVersion                = 2.0;
@@ -107,6 +107,19 @@ NSData *tiffDataForImage(id image) {
     CFRelease(dest);
 
     return (__bridge_transfer NSData *)mutableData;
+}
+
+BOOL MCWriteBinaryPlist(NSDictionary *plist, NSString *path, BOOL atomically) {
+    NSError *error = nil;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:plist
+                                                              format:NSPropertyListBinaryFormat_v1_0
+                                                             options:0
+                                                               error:&error];
+    if (!data) {
+        MMLog(BOLD RED "Failed to serialize cape as binary plist" RESET);
+        return NO;
+    }
+    return [data writeToFile:path atomically:atomically];
 }
 
 NSDictionary *capeWithIdentifier(NSString *identifier) {

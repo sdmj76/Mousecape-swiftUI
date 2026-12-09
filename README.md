@@ -171,10 +171,10 @@ If you encounter issues, please check the common solutions below first. For more
 >
 > *Image Size Limit*
 >
-> - Maximum import size: **512×512 pixels** (larger images will be rejected)
-> - All cursor images are automatically scaled to **64×64 pixels** at 1x resolution
-> - If the imported image is larger than 64×64 (up to 512×512), it will be automatically scaled down
-> - If the imported image is smaller than 64×64, it will be scaled up (may result in lower quality)
+> - Maximum import size: **1024×1024 pixels** (larger images will be rejected)
+> - Cursor images are scaled to 1x/2x/5x/10x (32/64/160/320 pixels) by source resolution: ≤64px → 1x/2x, ≤160px → 1x/2x/5x, >160px → 1x/2x/5x/10x
+> - If the imported image is larger than the target size (up to 1024×1024), it will be automatically scaled down
+> - If the imported image is smaller, it will be scaled up (may result in lower quality)
 >
 > *Animation Frame Limit*
 >

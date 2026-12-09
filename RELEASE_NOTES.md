@@ -307,7 +307,7 @@ The transparent window toggle feature has been removed to simplify the codebase.
 
 Due to macOS system limitations, Mousecape has the following restrictions:
 
-- **Image Size:** Maximum import size is 512×512 pixels. All images are automatically scaled to 64×64 pixels.
+- **Image Size:** Maximum import size is 1024×1024 pixels. Images are scaled to 1x/2x/5x/10x (32/64/160/320 pixels) by source resolution (≤64px → 1x/2x, ≤160px → 1x/2x/5x, >160px → 1x/2x/5x/10x).
 - **Animation Frames:** Maximum 24 frames per animated cursor. Animations with more frames are automatically downsampled.
 
 ---
