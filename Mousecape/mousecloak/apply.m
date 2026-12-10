@@ -12,6 +12,7 @@
 #import "MCPrefs.h"
 #import "NSBitmapImageRep+ColorSpace.h"
 #import "MCDefs.h"
+#include <math.h>
 #import "AdaptiveCursorIPC/AdaptiveCursorIPC.h"
 
 static const NSUInteger systemCursorFrameLimit = 24;
@@ -310,6 +311,71 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
     return MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, ident);
 }
 
+// Each representation is a vertical strip of frames at its own pixel density.
+static NSArray *imagesByPaddingCursorCanvas(NSArray *images, NSUInteger frameCount,
+                                            CGSize size, CGSize paddedSize) {
+    if (frameCount < 1 || frameCount > MCMaxFrameCount || images.count == 0 ||
+        !isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0) {
+        return nil;
+    }
+
+    NSMutableArray *paddedImages = [NSMutableArray arrayWithCapacity:images.count];
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!colorSpace) {
+        return nil;
+    }
+    for (id representation in images) {
+        CGImageRef image = (__bridge CGImageRef)representation;
+        size_t width = CGImageGetWidth(image);
+        size_t height = CGImageGetHeight(image);
+        size_t frameHeight = height / frameCount;
+        if (width == 0 || frameHeight == 0 || height % frameCount != 0) {
+            break;
+        }
+
+        double paddedWidth = round(width * (paddedSize.width / size.width));
+        double paddedFrameHeight = round(frameHeight * (paddedSize.height / size.height));
+        // Bound the allocation for malformed sizes or outsize cape images.
+        const size_t maxBitmapPixels = 16 * 1024 * 1024;
+        if (!isfinite(paddedWidth) || !isfinite(paddedFrameHeight) ||
+            paddedWidth * paddedFrameHeight * frameCount > maxBitmapPixels) {
+            break;
+        }
+
+        size_t outputWidth = MAX(width, (size_t)paddedWidth);
+        size_t outputFrameHeight = MAX(frameHeight, (size_t)paddedFrameHeight);
+        size_t outputHeight = outputFrameHeight * frameCount;
+        CGContextRef canvas = CGBitmapContextCreate(NULL, outputWidth, outputHeight, 8, 0,
+                                                    colorSpace, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+        if (!canvas) {
+            break;
+        }
+        CGContextClearRect(canvas, CGRectMake(0, 0, outputWidth, outputHeight));
+        CGContextSetInterpolationQuality(canvas, kCGInterpolationNone);
+        BOOL drewAllFrames = YES;
+        for (NSUInteger index = 0; index < frameCount; index++) {
+            CGImageRef frame = CGImageCreateWithImageInRect(
+                image, CGRectMake(0, index * frameHeight, width, frameHeight));
+            if (!frame) {
+                drewAllFrames = NO;
+                break;
+            }
+            // Anchor each frame to the top left so the existing hotspot stays valid.
+            size_t y = outputHeight - index * outputFrameHeight - frameHeight;
+            CGContextDrawImage(canvas, CGRectMake(0, y, width, frameHeight), frame);
+            CGImageRelease(frame);
+        }
+        CGImageRef padded = drewAllFrames ? CGBitmapContextCreateImage(canvas) : NULL;
+        CGContextRelease(canvas);
+        if (!padded) {
+            break;
+        }
+        [paddedImages addObject:(__bridge_transfer id)padded];
+    }
+    CGColorSpaceRelease(colorSpace);
+    return paddedImages.count == images.count ? paddedImages : nil;
+}
+
 BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL restore, BOOL animateOnApply) {
     MMLog("=== applyCapeForIdentifier ===");
     MMLog("  Identifier: %s", identifier.UTF8String);
@@ -423,6 +489,18 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
     // after frame reduction. Theme cursors (restore == NO) are shadowed when the
     // MCCursorShadow preference is on; backups/restores keep the original glyphs.
     BOOL applyShadow = !restore && MCFlag(MCPreferencesCursorShadowKey);
+
+    const CGFloat minimumCanvas = 96.0;
+    if (!restore && MCFlag(MCPreferencesPadCursorCanvasKey) &&
+        (size.width < minimumCanvas || size.height < minimumCanvas)) {
+        CGSize paddedSize = CGSizeMake(MAX(size.width, minimumCanvas), MAX(size.height, minimumCanvas));
+        NSArray *paddedImages = imagesByPaddingCursorCanvas(images, applyFrameCount, size, paddedSize);
+        if (paddedImages && applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue,
+                                                      hotSpot, paddedSize, paddedImages, identifier, 0, applyShadow)) {
+            return YES;
+        }
+        MMLog("Cursor canvas padding failed for %s; using the original canvas", identifier.UTF8String);
+    }
     return applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue, hotSpot, size, images, identifier, 0, applyShadow);
 }
 
