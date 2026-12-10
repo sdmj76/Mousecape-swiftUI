@@ -335,10 +335,16 @@ static NSArray *imagesByPaddingCursorCanvas(NSArray *images, NSUInteger frameCou
 
         double paddedWidth = round(width * (paddedSize.width / size.width));
         double paddedFrameHeight = round(frameHeight * (paddedSize.height / size.height));
-        // Bound the allocation for malformed sizes or outsize cape images.
-        const size_t maxBitmapPixels = 16 * 1024 * 1024;
+        // Bound the allocation so a malformed or outsize cape cannot drive a
+        // multi-gigabyte bitmap. Sized to cover the largest realistic padded
+        // theme (512 frames at 2x ≈ 19M pixels) with headroom; exceeding it
+        // falls back to the original canvas for this cursor instead of
+        // registering a partially padded theme.
+        const size_t maxBitmapPixels = 64 * 1024 * 1024;
         if (!isfinite(paddedWidth) || !isfinite(paddedFrameHeight) ||
             paddedWidth * paddedFrameHeight * frameCount > maxBitmapPixels) {
+            MMLog(YELLOW "  Canvas padding skipped: %.0fx%.0f x %lu frames exceeds the %zu-pixel safety limit" RESET,
+                  paddedWidth, paddedFrameHeight, (unsigned long)frameCount, maxBitmapPixels);
             break;
         }
 
@@ -490,6 +496,9 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
     // MCCursorShadow preference is on; backups/restores keep the original glyphs.
     BOOL applyShadow = !restore && MCFlag(MCPreferencesCursorShadowKey);
 
+    // Padding runs before shadow compositing (which happens inside
+    // applyCursorForIdentifier), so with both preferences enabled the shadow
+    // margins are added on top of the 96-point canvas.
     const CGFloat minimumCanvas = 96.0;
     if (!restore && MCFlag(MCPreferencesPadCursorCanvasKey) &&
         (size.width < minimumCanvas || size.height < minimumCanvas)) {
