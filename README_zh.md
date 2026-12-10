@@ -134,7 +134,7 @@ Mousecape 提供两种 `显示 / 编辑` 模式，可通过 设置 > 外观 > �
 
 > **.cape** 为 Mousecape 专用光标格式，文件内包含了一整套光标的内容
 >
-> **注意：** 使用 v1.1.0+ 保存的 Cape 文件采用 HEIF 图像格式，可能无法被旧版本 Mousecape 打开。现有的 Cape 文件可以继续使用，保存时会自动升级到新格式。
+> **注意：** 使用 v1.1.0+ 保存的 Cape 文件在系统提供 HEIC 编码器时以 HEIF 图像格式存储，否则回退为 PNG（常见于较旧的 Intel Mac 及部分 OpenCore Legacy Patcher 环境）。HEIF 格式可能无法被旧版本 Mousecape 打开。现有的 Cape 文件可以继续使用，保存时会自动升级到新格式。
 
 </details>
 <br>
