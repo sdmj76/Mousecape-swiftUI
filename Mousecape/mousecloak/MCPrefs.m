@@ -12,6 +12,7 @@
 NSString *MCPreferencesAppliedCursorKey          = @"MCAppliedCursor";
 NSString *MCPreferencesCursorScaleKey            = @"MCCursorScale";
 NSString *MCPreferencesHandednessKey             = @"MCHandedness";
+NSString *MCPreferencesCursorShadowKey           = @"MCCursorShadow";
 NSString *MCPreferencesLastStartupSessionKey     = @"MCLastStartupSession";
 
 id MCDefaultFor(NSString *key, NSString *user, NSString *host) {

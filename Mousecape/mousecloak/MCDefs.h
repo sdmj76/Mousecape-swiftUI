@@ -110,6 +110,16 @@ extern void MCEnumerateAllCursorIdentifiers(void (NS_NOESCAPE ^block)(NSString *
 /// Returns NULL if the bitmap context cannot be created.
 extern CGImageRef _Nullable MCDownsampleSpriteSheetImage(CGImageRef spriteSheet, NSUInteger fromCount, NSUInteger toCount);
 
+/// Bake a drop shadow into a set of sprite-sheet representations and expand the
+/// registration geometry to fit it. Mirrors MACCursorShadow in MaCursor.
+/// Returns nil when any representation cannot be processed, in which case the
+/// caller must register the original (unshadowed) images unchanged.
+extern NSArray<id> * _Nullable MCShadowImagesAndAdjust(NSArray<id> *images,
+                                                       NSUInteger frameCount,
+                                                       CGSize pointSize,
+                                                       CGSize *outSize,
+                                                       CGPoint *outHotSpot);
+
 NS_ASSUME_NONNULL_END
 
 #endif
