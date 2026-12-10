@@ -22,6 +22,18 @@ extern BOOL applyCapeAtPath(NSString *path);
 // Use when re-applying the same cape (Helper startup, session change, display reconfiguration).
 extern BOOL applyCapeReapply(NSDictionary *dictionary);
 extern BOOL applyCapeAtPathReapply(NSString *path);
+
+/// Progress callback invoked once per cursor style being applied.
+/// - Parameters:
+///   - completed: 1-based index of the cursor just reached (1...total).
+///   - total: total number of cursor styles in the cape.
+///   - cursorIdentifier: the macOS cursor identifier for this style, or nil.
+typedef void (^MCApplyProgressBlock)(NSUInteger completed, NSUInteger total, NSString * _Nullable cursorIdentifier);
+
+/// Progress-reporting variants of the path-based apply entry points.
+/// The legacy functions above are unchanged and simply pass a nil progress block.
+extern BOOL applyCapeAtPathWithProgress(NSString *path, MCApplyProgressBlock progress);
+extern BOOL applyCapeAtPathReapplyWithProgress(NSString *path, MCApplyProgressBlock progress);
 // Returns YES when the cape at path contains any animation with more than 24
 // frames, i.e. when applying it needs the IPC registration capability checked.
 extern BOOL MCCapeContainsLongAnimationAtPath(NSString * _Nullable path);
