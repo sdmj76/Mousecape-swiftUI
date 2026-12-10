@@ -1,6 +1,7 @@
 // Diagnostic comparison of the named SkyLight entry only. Its result never
 // enables registration. A matching caller cannot establish a callee's ABI.
 #pragma once
+#import "NativeCursorBridge.h"
 #include <stdio.h>
 
 #if defined(__arm64__)
@@ -27,24 +28,30 @@ static uint32_t comparableWord(uint32_t word, size_t offset, size_t length) {
     return word;
 }
 
+// LC_FUNCTION_STARTS gives individual function extents even where macOS 15
+// compact-unwind ranges cover several adjacent functions. Unwind metadata is
+// only consulted when the table is unavailable.
 static void printEntryComparison(void *symbol) {
     if (!symbol) {
         puts("entry_comparison=unavailable reason=missing-symbol");
         return;
     }
-    // The unwind cursor supplies the extent of this machine's function.
-    // Refuse merged or missing bounds instead of using the reference length.
     uintptr_t start = (uintptr_t)symbol;
-    unw_context_t context;
-    unw_cursor_t cursor;
-    unw_proc_info_t bounds;
-    if (unw_getcontext(&context) || unw_init_local(&cursor, &context) ||
-        unw_set_reg(&cursor, UNW_REG_IP, start + 4) || unw_get_proc_info(&cursor, &bounds) ||
-        bounds.start_ip != start || bounds.end_ip <= start) {
-        puts("entry_comparison=unavailable reason=unknown-function-bounds");
-        return;
+    size_t length = 0;
+    const char *boundary = "function-starts";
+    if (!NativeCursorFunctionLength(symbol, &length)) {
+        boundary = "unwind";
+        unw_context_t context;
+        unw_cursor_t cursor;
+        unw_proc_info_t bounds;
+        if (unw_getcontext(&context) || unw_init_local(&cursor, &context) ||
+            unw_set_reg(&cursor, UNW_REG_IP, start + 4) || unw_get_proc_info(&cursor, &bounds) ||
+            bounds.start_ip != start || bounds.end_ip <= start) {
+            puts("entry_comparison=unavailable reason=unknown-function-bounds");
+            return;
+        }
+        length = bounds.end_ip - start;
     }
-    size_t length = bounds.end_ip - start;
     uint32_t words[4096];
     if (length > sizeof(words) || length % sizeof(*words)) {
         printf("entry_comparison=unavailable reason=unexpected-size bytes=%zu\n", length);
@@ -73,8 +80,8 @@ static void printEntryComparison(void *symbol) {
     if (length == 1160 && !strcmp(rawHex, referenceRaw)) comparison = "identical-bytes";
     else if (length == 1160 && !strcmp(normalizedHex, referenceNormalized))
         comparison = "pc-relative-fields-only";
-    printf("entry_comparison=%s reference=26C5035r-arm64 bytes=%zu normalized_sha256=%s\n",
-           comparison, length, normalizedHex);
+    printf("entry_comparison=%s reference=26C5035r-arm64 bytes=%zu boundary=%s normalized_sha256=%s\n",
+           comparison, length, boundary, normalizedHex);
     if (!strcmp(comparison, "pc-relative-fields-only"))
         puts("入口的差异仅见于所比较的地址字段；被调用接口的参数与数据格式仍待验证。");
     else if (!strcmp(comparison, "different"))

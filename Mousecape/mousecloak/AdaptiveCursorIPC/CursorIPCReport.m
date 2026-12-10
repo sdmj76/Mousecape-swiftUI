@@ -80,17 +80,24 @@ static int capture(NSString *out, void *sky, void *cg) {
     if (![[NSFileManager defaultManager] createDirectoryAtPath:out withIntermediateDirectories:YES attributes:nil error:&error]) {
         fprintf(stderr,"%s\n",error.description.UTF8String); return 2;
     }
-    NSArray *names = @[@"CGSRegisterCursorWithImages",@"SLSRegisterCursorWithImages2",@"SLSRegisterCursorWithData2"];
+    NSArray *names = @[@"CGSRegisterCursorWithImages",@"SLSRegisterCursorWithImages2",
+        @"SLSRegisterCursorWithImages",@"SLSRegisterCursorWithData2",@"SLSRegisterCursorWithData"];
     NSMutableArray *entries=[NSMutableArray new], *queue=[NSMutableArray new], *missing=[NSMutableArray new];
-    uint64_t skyBase=0;
+    uint64_t skyBase=0; NSString *anchorSymbol=nil;
     for (NSString *name in names) {
         void *p = dlsym(sky,name.UTF8String); if (!p && cg) p=dlsym(cg,name.UTF8String);
         if (!p) { [missing addObject:name]; continue; }
         NSMutableDictionary *s=[symbol((uintptr_t)p) mutableCopy]; s[@"requestedSymbol"]=name; [entries addObject:s];
         [queue addObject:@{@"address":@((uintptr_t)p),@"depth":@0}];
-        if ([name isEqual:@"SLSRegisterCursorWithImages2"]) { Dl_info di; if(dladdr(p,&di)) skyBase=(uintptr_t)di.dli_fbase; }
+        if (!skyBase) {
+            Dl_info di;
+            if (dladdr(p,&di) && di.dli_fname &&
+                [[@(di.dli_fname) lastPathComponent] isEqual:@"SkyLight"]) {
+                skyBase=(uintptr_t)di.dli_fbase; anchorSymbol=name;
+            }
+        }
     }
-    if (!skyBase) { fprintf(stderr,"SLSRegisterCursorWithImages2 unavailable; cannot anchor SkyLight.\n"); return 3; }
+    if (!skyBase) { fprintf(stderr,"No cursor entry could anchor SkyLight.\n"); return 3; }
     NSData *headerData=readMemory(skyBase,sizeof(struct mach_header_64));
     if (!headerData) return 3;
     struct mach_header_64 h; memcpy(&h,headerData.bytes,sizeof h);
@@ -212,7 +219,7 @@ static int capture(NSString *out, void *sky, void *cg) {
             byName[function[@"nearestSymbol"]] = function;
         }
     }
-    NSDictionary *entryFunction = byName[@"SLSRegisterCursorWithImages2"];
+    NSDictionary *entryFunction = byName[@"SLSRegisterCursorWithImages2"] ?: byName[@"SLSRegisterCursorWithImages"];
     NSDictionary *portFunction = byName[@"CGSGetConnectionPortById"];
     NSDictionary *ipcFunction = byName[@"_CGSRegisterCursorImages"];
     NSMutableDictionary *sites = [NSMutableDictionary new];
@@ -222,6 +229,9 @@ static int capture(NSString *out, void *sky, void *cg) {
             [call[@"address"] isEqual:byName[name][@"address"]]) sites[name] = call[@"siteOffset"];
     }
     NSString *layout = @"unrecognized";
+    if ([entryFunction[@"byteCount"] isEqual:@804] && [portFunction[@"byteCount"] isEqual:@264] &&
+        [ipcFunction[@"byteCount"] isEqual:@696] && [sites[@"CGSGetConnectionPortById"] isEqual:@"0x2c8"] &&
+        [sites[@"_CGSRegisterCursorImages"] isEqual:@"0x304"]) layout = @"24H241";
     if ([sites[@"CGSGetConnectionPortById"] isEqual:@"0x120"] &&
         [ipcFunction[@"byteCount"] isEqual:@704]) {
         if ([entryFunction[@"byteCount"] isEqual:@1136] && [portFunction[@"byteCount"] isEqual:@264] &&
@@ -231,7 +241,8 @@ static int capture(NSString *out, void *sky, void *cg) {
     }
     NSDictionary *report=@{@"schema":@2,@"referenceCallLayout":layout,@"mode":@"read-only static analysis of locally loaded images; no cursor registration",
         @"osVersion":sysString("kern.osproductversion"),@"build":sysString("kern.osversion"),@"architecture":@"arm64",
-        @"skyLightUUID":uuid,@"skyLightBase":hex(skyBase),@"functionStartsCount":@(starts.count),@"disassembler":llvmPath,
+        @"skyLightUUID":uuid,@"skyLightBase":hex(skyBase),@"anchorSymbol":anchorSymbol ?: @"unknown",
+        @"functionStartsCount":@(starts.count),@"disassembler":llvmPath,
         @"entries":entries,@"missingSymbols":missing,@"functions":functions,@"candidates":candidates,
         @"limits":@{@"depth":@3,@"functions":@100,@"bytesPerFunction":@16384,@"fallbackWindowBytes":@2048},
         @"queueNotExhausted":@(head<queue.count),

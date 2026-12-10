@@ -54,7 +54,7 @@ extern const CGFloat   MCMaxHotspotValue;  // Maximum hotspot coordinate value (
 
 // Cursor import limits
 extern const NSUInteger MCMaxFrameCount;   // Maximum stored animation frame count (512; >24 needs the native bridge)
-extern const NSInteger  MCMaxImportSize;   // Maximum import image size in pixels (512)
+extern const NSInteger  MCMaxImportSize;   // Maximum import image size in pixels (1024)
 
 extern const CGFloat   MCCursorCreatorVersion;
 extern const CGFloat   MCCursorParserVersion;
@@ -91,6 +91,10 @@ extern void CGImageWriteToFile(CGImageRef image, CFStringRef path);
 extern NSData * _Nullable tiffDataForImage(id image);
 extern NSString *MMGet(NSString *prompt);
 
+/// Serialize a property list and write it to disk as a binary plist (.cape file format).
+/// Reading remains format-agnostic — both XML and binary plists are supported.
+extern BOOL MCWriteBinaryPlist(NSDictionary *plist, NSString *path, BOOL atomically);
+
 extern CGError MCIsCursorRegistered(CGSConnectionID cid, char *cursorName, bool *registered);
 extern BOOL MCCursorIsPointer(NSString *identifier);
 
@@ -105,6 +109,16 @@ extern void MCEnumerateAllCursorIdentifiers(void (NS_NOESCAPE ^block)(NSString *
 /// Downsample a sprite sheet image from fromCount frames to toCount frames using uniform sampling.
 /// Returns NULL if the bitmap context cannot be created.
 extern CGImageRef _Nullable MCDownsampleSpriteSheetImage(CGImageRef spriteSheet, NSUInteger fromCount, NSUInteger toCount);
+
+/// Bake a drop shadow into a set of sprite-sheet representations and expand the
+/// registration geometry to fit it. Mirrors MACCursorShadow in MaCursor.
+/// Returns nil when any representation cannot be processed, in which case the
+/// caller must register the original (unshadowed) images unchanged.
+extern NSArray<id> * _Nullable MCShadowImagesAndAdjust(NSArray<id> *images,
+                                                       NSUInteger frameCount,
+                                                       CGSize pointSize,
+                                                       CGSize *outSize,
+                                                       CGPoint *outHotSpot);
 
 NS_ASSUME_NONNULL_END
 

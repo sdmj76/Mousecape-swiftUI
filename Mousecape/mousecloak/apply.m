@@ -107,21 +107,23 @@ static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDu
         }
     }
 
-    // Validate and clamp hot spot to valid range to prevent CGError=1000
-    // The hot spot coordinates must be within cursor dimensions (0 <= hotSpot < MCMaxHotspotValue)
+    // Validate and clamp hot spot to valid range to prevent CGError=1000.
+    // The hot spot must lie within the cursor dimensions. Clamp against the
+    // actual size (which grows after shadow compositing) instead of a fixed
+    // 32-point value so edge hotspots of large/shadowed cursors are preserved.
     BOOL clamped = NO;
     if (hotSpot.x < 0) {
         hotSpot.x = 0;
         clamped = YES;
-    } else if (hotSpot.x > MCMaxHotspotValue) {
-        hotSpot.x = MCMaxHotspotValue;
+    } else if (size.width > 0 && hotSpot.x >= size.width) {
+        hotSpot.x = size.width - 1;
         clamped = YES;
     }
     if (hotSpot.y < 0) {
         hotSpot.y = 0;
         clamped = YES;
-    } else if (hotSpot.y > MCMaxHotspotValue) {
-        hotSpot.y = MCMaxHotspotValue;
+    } else if (size.height > 0 && hotSpot.y >= size.height) {
+        hotSpot.y = size.height - 1;
         clamped = YES;
     }
 
@@ -193,7 +195,7 @@ static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDu
     return (err == kCGErrorSuccess);
 }
 
-BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *ident, NSUInteger repeatCount) {
+BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *ident, NSUInteger repeatCount, BOOL applyShadow) {
     MMLog("=== applyCursorForIdentifier ===");
     MMLog("  Identifier: %s", ident.UTF8String);
 
@@ -214,6 +216,28 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
         frameDuration *= (CGFloat)frameCount / systemCursorFrameLimit;
         frameCount = systemCursorFrameLimit;
         images = reducedImages;
+    }
+
+    // Optional drop-shadow compositing (opt-in via MCCursorShadow preference).
+    // Runs after frame reduction so the shadow never bakes frames that the
+    // registration layer would immediately downsample away. Only theme cursors
+    // are shadowed (backups/restores pass applyShadow == NO). On failure the
+    // unshadowed images are registered unchanged.
+    if (applyShadow) {
+        CGSize shadowedSize = size;
+        CGPoint shadowedHotSpot = hotSpot;
+        NSArray *shadowedImages = MCShadowImagesAndAdjust(images, frameCount, size,
+                                                          &shadowedSize, &shadowedHotSpot);
+        if (shadowedImages) {
+            size = shadowedSize;
+            hotSpot = shadowedHotSpot;
+            images = shadowedImages;
+            MMLog("  Shadow compositing applied for %s (size %.1fx%.1f, hotspot %.1f,%.1f)",
+                  ident.UTF8String, size.width, size.height, hotSpot.x, hotSpot.y);
+        } else {
+            MMLog(YELLOW "  Shadow compositing skipped for %s - registering unshadowed" RESET,
+                  ident.UTF8String);
+        }
     }
 
     // Special handling for Arrow on newer macOS where the underlying name may have changed.
@@ -395,7 +419,11 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
         applyFrameCount = 1;
     }
 
-    return applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue, hotSpot, size, images, identifier, 0);
+    // Optional drop-shadow compositing is applied inside applyCursorForIdentifier
+    // after frame reduction. Theme cursors (restore == NO) are shadowed when the
+    // MCCursorShadow preference is on; backups/restores keep the original glyphs.
+    BOOL applyShadow = !restore && MCFlag(MCPreferencesCursorShadowKey);
+    return applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue, hotSpot, size, images, identifier, 0, applyShadow);
 }
 
 // Internal implementation with reapply mode support.
@@ -404,6 +432,10 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
 // CGSRegisterCursorWithImages() can directly overwrite already-registered cursors.
 static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
     @autoreleasepool {
+        // Hide the pointer while (re)registering cursors so the user never sees
+        // the intermediate flicker between reset/unregister and re-registration.
+        CGSHideCursor(CGSMainConnectionID());
+        @try {
         NSDictionary *cursors = dictionary[MCCursorDictionaryCursorsKey];
         NSString *name = dictionary[MCCursorDictionaryCapeNameKey];
         NSNumber *version = dictionary[MCCursorDictionaryCapeVersionKey];
@@ -501,6 +533,9 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
         MMLog("========================================");
 
         return YES;
+        } @finally {
+            CGSShowCursor(CGSMainConnectionID());
+        }
     }
 }
 

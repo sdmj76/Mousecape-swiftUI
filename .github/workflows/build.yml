@@ -1,14 +1,7 @@
 name: Build Mousecape
 
 on:
-  # 推送触发
-  push:
-    branches: [main, develop, feature]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-
-  # PR 触发
+  # 只在 PR 触发；push（合并后 / 直接推送）不触发 CI
   pull_request:
     branches: [main, develop, feature]
 
@@ -16,7 +9,7 @@ on:
   workflow_dispatch:
 
 # 并发控制
-# 用 PR 号做 key：同一分支的 push run 与 PR run 互不取消，避免审批请求被误撤
+# 用 PR 号做 key：同一 PR 的新推送取消上一次 run，避免审批请求堆积
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true

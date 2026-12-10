@@ -31,7 +31,7 @@ NSError *createCape(NSString *input, NSString *output, BOOL convert) {
                                                                                                  NSLocalizedFailureReasonErrorKey: NSLocalizedString(@"Unable to create a cape from the directory specified.", nil) }];
     }
     
-    if (![cape writeToFile:output atomically:NO]) {
+    if (!MCWriteBinaryPlist(cape, output, NO)) {
         return [NSError errorWithDomain:MCErrorDomain code:MCErrorWriteFailCode userInfo:@{
                                                                                            NSLocalizedDescriptionKey: NSLocalizedString(@"Failed to create cape file", nil),
                                                                                            NSLocalizedFailureReasonErrorKey: [NSString stringWithFormat: NSLocalizedString(@"The destination, %@, is not writable.", nil), output] }];
@@ -414,7 +414,7 @@ BOOL dumpCursorsToFile(NSString *path, BOOL (^progress)(NSUInteger current, NSUI
 
     cleanup();
 
-    return [cape writeToFile:path atomically:NO];
+    return MCWriteBinaryPlist(cape, path, NO);
 }
 
 extern void exportCape(NSDictionary *cape, NSString *destination) {
