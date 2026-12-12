@@ -9,12 +9,77 @@ import SwiftUI
 import AppKit
 import Combine
 
-struct MenuBarCape: Identifiable, Hashable {
+nonisolated struct MenuBarCape: Identifiable, Hashable, Sendable {
     let identifier: String
     let name: String
     let path: String
 
     var id: String { identifier }
+}
+
+private actor CapeCatalog {
+    private struct Entry {
+        let modified: Date
+        let size: Int
+        let cape: MenuBarCape
+    }
+    private var cache: [URL: Entry] = [:]
+
+    func loadInstalledCapes() -> [MenuBarCape] {
+        guard let capesDirectory = capesDirectory else { return [] }
+        let fileManager = FileManager.default
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
+        guard let capeURLs = try? fileManager.contentsOfDirectory(
+            at: capesDirectory,
+            includingPropertiesForKeys: Array(keys),
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        let directoryPath = capesDirectory.standardizedFileURL.path
+        var updated: [URL: Entry] = [:]
+        for url in capeURLs {
+            if Task.isCancelled { return [] }
+            guard let info = try? url.resourceValues(forKeys: keys), info.isRegularFile == true,
+                  let modified = info.contentModificationDate, let size = info.fileSize else { continue }
+            guard url.pathExtension == "cape" else { continue }
+            let standardizedURL = url.standardizedFileURL
+            guard standardizedURL.path.hasPrefix(directoryPath + "/"),
+                  fileManager.isReadableFile(atPath: standardizedURL.path)
+            else { continue }
+            if let entry = cache[standardizedURL], entry.modified == modified, entry.size == size {
+                updated[standardizedURL] = entry
+                continue
+            }
+
+            let identifier = standardizedURL.deletingPathExtension().lastPathComponent
+            let name = autoreleasepool { capeName(at: standardizedURL) } ?? CursorState.displayName(fromIdentifier: identifier)
+            let cape = MenuBarCape(identifier: identifier, name: name, path: standardizedURL.path)
+            updated[standardizedURL] = Entry(modified: modified, size: size, cape: cape)
+        }
+        cache = updated
+        return updated.values.map(\.cape).sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    private var capesDirectory: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Mousecape", isDirectory: true)
+            .appendingPathComponent("capes", isDirectory: true)
+            .standardizedFileURL
+    }
+
+    private func capeName(at url: URL) -> String? {
+        guard let dictionary = NSDictionary(contentsOf: url),
+              let name = dictionary["CapeName"] as? String
+        else { return nil }
+
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedName.isEmpty ? nil : trimmedName
+    }
+
 }
 
 // Observable state manager for cursor name
@@ -25,6 +90,8 @@ class CursorState: ObservableObject {
     @Published var installedCapes: [MenuBarCape] = []
     @Published var applyingCapeIdentifier: String?
     private var applyToken = 0
+    private let catalog = CapeCatalog()
+    private var refreshTask: Task<Void, Never>?
     private var observer: NSObjectProtocol?
     private var cfObserverContext: UnsafeMutableRawPointer?
     private let domain = "com.sdmj76.Mousecape" as CFString
@@ -99,18 +166,29 @@ class CursorState: ObservableObject {
             currentCapeIdentifier = nil
         }
 
-        installedCapes = loadInstalledCapes()
+        updateCurrentName()
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self, catalog] in
+            let capes = await catalog.loadInstalledCapes()
+            guard let self, !Task.isCancelled else { return }
+            if self.installedCapes != capes { self.installedCapes = capes }
+            self.updateCurrentName()
+        }
+    }
+
+    private func updateCurrentName() {
         if let currentCapeIdentifier,
            let currentCape = installedCapes.first(where: { $0.identifier == currentCapeIdentifier }) {
             currentCapeName = currentCape.name
         } else if let currentCapeIdentifier {
-            currentCapeName = displayName(fromIdentifier: currentCapeIdentifier)
+            currentCapeName = Self.displayName(fromIdentifier: currentCapeIdentifier)
         } else {
             currentCapeName = ""
         }
     }
 
     func applyCape(_ cape: MenuBarCape) {
+        AppearanceCapeSwitcher.shared.cancelPendingApply()
         applyingCapeIdentifier = cape.identifier
         updateAutomaticAppearanceBinding(for: cape)
         applyToken += 1
@@ -167,52 +245,11 @@ class CursorState: ObservableObject {
     }
 
     func resetCursors() {
+        applyToken += 1
+        applyingCapeIdentifier = nil
+        AppearanceCapeSwitcher.shared.cancelPendingApply()
         ResetCursorsToDefault()
         refresh()
-    }
-
-    private func loadInstalledCapes() -> [MenuBarCape] {
-        guard let capesDirectory = capesDirectory else { return [] }
-        let fileManager = FileManager.default
-        guard let capeURLs = try? fileManager.contentsOfDirectory(
-            at: capesDirectory,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return []
-        }
-
-        let directoryPath = capesDirectory.standardizedFileURL.path
-        return capeURLs.compactMap { url in
-            guard url.pathExtension == "cape" else { return nil }
-            let standardizedURL = url.standardizedFileURL
-            guard standardizedURL.path.hasPrefix(directoryPath + "/"),
-                  fileManager.isReadableFile(atPath: standardizedURL.path)
-            else { return nil }
-
-            let identifier = standardizedURL.deletingPathExtension().lastPathComponent
-            let name = capeName(at: standardizedURL) ?? displayName(fromIdentifier: identifier)
-            return MenuBarCape(identifier: identifier, name: name, path: standardizedURL.path)
-        }
-        .sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
-    }
-
-    private var capesDirectory: URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Mousecape", isDirectory: true)
-            .appendingPathComponent("capes", isDirectory: true)
-            .standardizedFileURL
-    }
-
-    private func capeName(at url: URL) -> String? {
-        guard let dictionary = NSDictionary(contentsOf: url),
-              let name = dictionary["CapeName"] as? String
-        else { return nil }
-
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmedName.isEmpty ? nil : trimmedName
     }
 
     private func readString(forKey key: String) -> String? {
@@ -246,7 +283,7 @@ class CursorState: ObservableObject {
         return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
 
-    private func displayName(fromIdentifier identifier: String) -> String {
+    nonisolated static func displayName(fromIdentifier identifier: String) -> String {
         identifier
             .split(separator: ".")
             .last

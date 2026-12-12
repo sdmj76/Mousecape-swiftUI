@@ -123,7 +123,7 @@ final class AppearanceCapeSwitcher: NSObject {
         case dark
     }
 
-    private struct Configuration {
+    private struct Configuration: Equatable {
         let isEnabled: Bool
         let lightIdentifier: String?
         let darkIdentifier: String?
@@ -134,6 +134,7 @@ final class AppearanceCapeSwitcher: NSObject {
     private var isStarted = false
     private var cfObserverContext: UnsafeMutableRawPointer?
     private var applyToken = 0
+    private var lastConfiguration: Configuration?
 
     private override init() {
         super.init()
@@ -158,7 +159,7 @@ final class AppearanceCapeSwitcher: NSObject {
                 guard let observer = observer else { return }
                 let switcher = Unmanaged<AppearanceCapeSwitcher>.fromOpaque(observer).takeUnretainedValue()
                 Task { @MainActor in
-                    switcher.applyMatchingCape(reason: "preferences changed")
+                    switcher.applyMatchingCape(reason: "preferences changed", preferencesOnly: true)
                 }
             },
             preferencesChangedNotification,
@@ -186,8 +187,20 @@ final class AppearanceCapeSwitcher: NSObject {
         applyMatchingCape(reason: "system appearance changed")
     }
 
-    private func applyMatchingCape(reason: String) {
+    func cancelPendingApply() {
+        applyToken += 1
+    }
+
+    private func applyMatchingCape(reason: String, preferencesOnly: Bool = false) {
         let configuration = readConfiguration()
+        let configurationChanged = configuration != lastConfiguration
+        lastConfiguration = configuration
+        // Reset posts the same Darwin notification as a binding change. Leave
+        // the default cursor in place until the appearance or binding changes.
+        if preferencesOnly, !configurationChanged, readString(forKey: "MCAppliedCursor") == nil {
+            cancelPendingApply()
+            return
+        }
         guard configuration.isEnabled else {
             debugLog("Appearance cape switcher skipped (\(reason)): disabled")
             return
