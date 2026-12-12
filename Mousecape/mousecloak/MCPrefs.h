@@ -19,6 +19,7 @@ extern NSString *MCPreferencesAppliedCursorKey;
 extern NSString *MCPreferencesCursorScaleKey;
 extern NSString *MCPreferencesHandednessKey;
 extern NSString *MCPreferencesCursorShadowKey;
+extern NSString *MCPreferencesPadCursorCanvasKey;
 extern NSString *MCPreferencesLastStartupSessionKey;
 extern id _Nullable MCDefaultFor(NSString *key, NSString *user, NSString *host);
 extern id _Nullable MCDefault(NSString *key);
