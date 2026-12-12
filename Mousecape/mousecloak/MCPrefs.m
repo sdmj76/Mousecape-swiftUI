@@ -8,6 +8,7 @@
 
 #import "MCPrefs.h"
 #import "MCDefs.h"
+#import <sys/sysctl.h>
 
 NSString *MCPreferencesAppliedCursorKey          = @"MCAppliedCursor";
 NSString *MCPreferencesCursorScaleKey            = @"MCCursorScale";
@@ -40,6 +41,25 @@ id MCDefault(NSString *key) {
           value ? [value description].UTF8String : "(null)");
 #endif
     return value;
+}
+
+BOOL MCShouldPadCursorCanvas(void) {
+    NSNumber *override = MCDefault(MCPreferencesPadCursorCanvasKey);
+    if (override != nil) {
+        return override.boolValue;
+    }
+
+    static dispatch_once_t onceToken;
+    static BOOL modelDefault = NO;
+    dispatch_once(&onceToken, ^{
+        char model[128] = {0};
+        size_t size = sizeof(model) - 1;
+        if (sysctlbyname("hw.model", model, &size, NULL, 0) == 0) {
+            NSArray<NSString *> *neoModels = @[@"Mac17,5"];
+            modelDefault = [neoModels containsObject:[NSString stringWithUTF8String:model]];
+        }
+    });
+    return modelDefault;
 }
 
 void MCSetDefaultFor(id value, NSString *key, NSString *user, NSString *host) {

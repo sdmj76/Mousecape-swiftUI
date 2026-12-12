@@ -508,7 +508,7 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
     // applyCursorForIdentifier), so with both preferences enabled the shadow
     // margins are added on top of the 96-point canvas.
     const CGFloat minimumCanvas = 96.0;
-    if (!restore && MCFlag(MCPreferencesPadCursorCanvasKey) &&
+    if (!restore && MCShouldPadCursorCanvas() &&
         (size.width < minimumCanvas || size.height < minimumCanvas)) {
         CGSize paddedSize = CGSizeMake(MAX(size.width, minimumCanvas), MAX(size.height, minimumCanvas));
         NSArray *paddedImages = imagesByPaddingCursorCanvas(images, applyFrameCount, size, paddedSize);
