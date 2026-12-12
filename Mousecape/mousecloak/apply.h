@@ -25,7 +25,7 @@ extern BOOL applyCapeAtPathReapply(NSString *path);
 
 /// Progress callback invoked once per cursor style being applied.
 /// - Parameters:
-///   - completed: 1-based index of the cursor just reached (1...total).
+///   - completed: number processed, including skipped and failed styles (1...total).
 ///   - total: total number of cursor styles in the cape.
 ///   - cursorIdentifier: the macOS cursor identifier for this style, or nil.
 typedef void (^MCApplyProgressBlock)(NSUInteger completed, NSUInteger total, NSString * _Nullable cursorIdentifier);

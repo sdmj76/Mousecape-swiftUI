@@ -320,37 +320,44 @@ static NSArray *imagesByPaddingCursorCanvas(NSArray *images, NSUInteger frameCou
         return nil;
     }
 
-    NSMutableArray *paddedImages = [NSMutableArray arrayWithCapacity:images.count];
-    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    if (!colorSpace) {
-        return nil;
-    }
+    // Budget all padded RGBA strips together (256 MiB). Preflight every
+    // density before allocating bitmaps, including those used only at high zoom.
+    size_t remainingPixels = 64 * 1024 * 1024;
+    NSMutableArray<NSValue *> *dimensions = [NSMutableArray arrayWithCapacity:images.count];
     for (id representation in images) {
         CGImageRef image = (__bridge CGImageRef)representation;
         size_t width = CGImageGetWidth(image);
         size_t height = CGImageGetHeight(image);
         size_t frameHeight = height / frameCount;
         if (width == 0 || frameHeight == 0 || height % frameCount != 0) {
-            break;
+            return nil;
         }
 
         double paddedWidth = round(width * (paddedSize.width / size.width));
         double paddedFrameHeight = round(frameHeight * (paddedSize.height / size.height));
-        // Bound the allocation so a malformed or outsize cape cannot drive a
-        // multi-gigabyte bitmap. Sized to cover the largest realistic padded
-        // theme (512 frames at 2x ≈ 19M pixels) with headroom; exceeding it
-        // falls back to the original canvas for this cursor instead of
-        // registering a partially padded theme.
-        const size_t maxBitmapPixels = 64 * 1024 * 1024;
         if (!isfinite(paddedWidth) || !isfinite(paddedFrameHeight) ||
-            paddedWidth * paddedFrameHeight * frameCount > maxBitmapPixels) {
-            MMLog(YELLOW "  Canvas padding skipped: %.0fx%.0f x %lu frames exceeds the %zu-pixel safety limit" RESET,
-                  paddedWidth, paddedFrameHeight, (unsigned long)frameCount, maxBitmapPixels);
-            break;
+            paddedWidth < 1 || paddedFrameHeight < 1 ||
+            paddedWidth * paddedFrameHeight * frameCount > remainingPixels) {
+            MMLog(YELLOW "  Canvas padding skipped: %.0fx%.0f x %lu frames, %zu pixels remaining" RESET,
+                  paddedWidth, paddedFrameHeight, (unsigned long)frameCount, remainingPixels);
+            return nil;
         }
+        remainingPixels -= (size_t)paddedWidth * (size_t)paddedFrameHeight * frameCount;
+        [dimensions addObject:[NSValue valueWithSize:NSMakeSize(paddedWidth, paddedFrameHeight)]];
+    }
 
-        size_t outputWidth = MAX(width, (size_t)paddedWidth);
-        size_t outputFrameHeight = MAX(frameHeight, (size_t)paddedFrameHeight);
+    NSMutableArray *paddedImages = [NSMutableArray arrayWithCapacity:images.count];
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!colorSpace) {
+        return nil;
+    }
+    for (NSUInteger i = 0; i < images.count; i++) {
+        CGImageRef image = (__bridge CGImageRef)images[i];
+        size_t width = CGImageGetWidth(image);
+        size_t frameHeight = CGImageGetHeight(image) / frameCount;
+        NSSize output = dimensions[i].sizeValue;
+        size_t outputWidth = (size_t)output.width;
+        size_t outputFrameHeight = (size_t)output.height;
         size_t outputHeight = outputFrameHeight * frameCount;
         CGContextRef canvas = CGBitmapContextCreate(NULL, outputWidth, outputHeight, 8, 0,
                                                     colorSpace, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
@@ -564,37 +571,38 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
         NSUInteger cursorIndex = 0;
 
         for (NSString *key in cursors) {
-            NSDictionary *cape = cursors[key];
-            if (progress) progress(cursorIndex + 1, cursors.count, key);
-            cursorIndex++;
-            MMLog("Hooking for %s", key.UTF8String);
+            @autoreleasepool {
+                NSDictionary *cape = cursors[key];
+                MMLog("Hooking for %s", key.UTF8String);
 
-            // Check if cursor has valid image data before attempting to apply
-            NSArray *reps = cape[MCCursorDictionaryRepresentationsKey];
-            if (!reps || reps.count == 0) {
-                MMLog(YELLOW "  Skipping cursor %s - no image data (Representations count: 0)" RESET, key.UTF8String);
-                skippedCount++;
-                continue;
-            }
+                // Check if cursor has valid image data before attempting to apply
+                NSArray *reps = cape[MCCursorDictionaryRepresentationsKey];
+                if (!reps || reps.count == 0) {
+                    MMLog(YELLOW "  Skipping cursor %s - no image data (Representations count: 0)" RESET, key.UTF8String);
+                    skippedCount++;
+                } else {
+                    BOOL longAnimation = animateOnApply &&
+                        [cape[MCCursorDictionaryFrameCountKey] unsignedIntegerValue] > systemCursorFrameLimit;
+                    if (longAnimation && !preparedLongAnimations) {
+                        MCIPCPrepareForLongAnimations();
+                        preparedLongAnimations = YES;
+                    }
 
-            BOOL longAnimation = animateOnApply &&
-                [cape[MCCursorDictionaryFrameCountKey] unsignedIntegerValue] > systemCursorFrameLimit;
-            if (longAnimation && !preparedLongAnimations) {
-                MCIPCPrepareForLongAnimations();
-                preparedLongAnimations = YES;
-            }
-
-            BOOL success = applyCapeForIdentifier(cape, key, NO, animateOnApply);
-            if (!success) {
-                MMLog(YELLOW "  Failed to apply cursor %s - continuing with remaining cursors..." RESET, key.UTF8String);
-                failedCount++;
-            } else {
-                successCount++;
-                if (longAnimation) {
-                    if (MCIPCSupportsLongAnimations()) fullFrameCount++;
-                    else fallbackCount++;
+                    BOOL success = applyCapeForIdentifier(cape, key, NO, animateOnApply);
+                    if (!success) {
+                        MMLog(YELLOW "  Failed to apply cursor %s - continuing with remaining cursors..." RESET, key.UTF8String);
+                        failedCount++;
+                    } else {
+                        successCount++;
+                        if (longAnimation) {
+                            if (MCIPCSupportsLongAnimations()) fullFrameCount++;
+                            else fallbackCount++;
+                        }
+                    }
                 }
             }
+            cursorIndex++;
+            if (progress) progress(cursorIndex, cursors.count, key);
         }
 
         MMLog("--- Application Summary ---");
