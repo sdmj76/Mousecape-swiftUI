@@ -41,6 +41,21 @@ probe failure (`connection-unavailable` or `readback-failed`) is cached, the
 Helper retries it on startup, after a wake/display event, or before a new
 long-animation apply, and reapplies the saved theme when the retry succeeds.
 
+### System cursor backups
+
+A fresh apply checks each cursor separately, preserving any backup left by a
+failed restore. For animations over 24 frames, Mousecape uses an already verified
+registration path and checks the frame count and interval on readback. If the
+path is unavailable or the check fails, it saves the original sheets as PNGs in
+a binary plist under `~/Library/Application Support/Mousecape/Backups/<session>/`.
+The app, Helper and CLI share this directory for the current login. A fresh
+apply stops if a captured cursor cannot be backed up by either method.
+
+A restore checks the original count and interval before removing the backup.
+If a UI process still needs to probe the interface, it starts detection in the
+background and can restore a temporary 24-frame copy while detection runs.
+The full backup remains available for the next restore in the same session.
+
 ### macOS 15.x legacy Images layouts
 
 The legacy Images family used by macOS 15 follows the same implementation-based
@@ -109,7 +124,9 @@ Run the self-contained tests from the repository root:
 sh tools/cursor-interface/run-offline-tests.sh
 ```
 
-These use synthetic instructions and do not require captured OS binaries,
+The backup test uses a simulated cursor registry and a temporary directory to
+check partial backups, failed writes, compatibility playback and verified removal.
+The interface tests use synthetic instructions and do not require captured OS binaries,
 WindowServer or cursor registration. They check address normalization and reject
 changed opcodes, internal branches, guards, truncated and oversized input. Input
 tests also reject non-finite geometry, invalid timing, frame counts and hotspots

@@ -1054,6 +1054,7 @@
 					"$(inherited)",
 				);
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "MousecapeHelper/MousecapeHelper-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MousecapeHelper;
@@ -1104,6 +1105,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "MousecapeHelper/MousecapeHelper-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MousecapeHelper;
@@ -1261,6 +1263,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "Mousecape/Mousecape-Prefix.pch";
+				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = "Mousecape/Mousecape-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Mousecape;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1297,6 +1300,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "Mousecape/Mousecape-Prefix.pch";
+				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = "Mousecape/Mousecape-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Mousecape;
 				LD_RUNPATH_SEARCH_PATHS = (

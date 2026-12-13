@@ -178,11 +178,11 @@ If you encounter issues, please check the common solutions below first. For more
 >
 > *Animation Frame Limit*
 >
-> - Maximum **24 frames** per animated cursor
-> - Animated cursors with more than 24 frames will be automatically downsampled
-> - The downsampling preserves animation timing by adjusting frame duration
+> - A cape stores up to **512 frames** per cursor. Mousecape samples longer imports evenly and preserves the loop duration.
+> - Above 24 frames, Mousecape checks system support. If registration fails, it plays a temporary 24-frame copy and keeps the original frames in the cape.
+> - When a system cursor cannot be backed up at full length in WindowServer, Mousecape saves its complete image sheets for the current login. A restore that only plays 24 frames keeps the full backup for another attempt.
 >
-> *Example:* A 32-frame GIF animation will be downsampled to 24 frames, and the frame duration will be increased to maintain the original animation speed.
+> Reimport the original animation to recover frames discarded by older versions.
 
 <br>
 <details>

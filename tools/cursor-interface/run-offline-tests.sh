@@ -19,6 +19,11 @@ xcrun clang -fobjc-arc -Wno-deprecated-declarations -framework Cocoa -framework 
     "$core/MCLogger.m" -o "$test_dir/input-tests"
 "$test_dir/input-tests"
 
+xcrun clang -fobjc-arc -Wno-deprecated-declarations -framework Cocoa -Wl,-dead_strip \
+    -I "$core" -I "$core/CGSInternal" "$script_dir/backup-tests.m" \
+    "$core/backup.m" "$core/restore.m" -o "$test_dir/backup-tests"
+"$test_dir/backup-tests" "$test_dir/backups"
+
 # Diagnostics are not executed here (they can register cursors); compile them so
 # the bridge API used by the tools cannot bit-rot unnoticed.
 xcrun clang -fobjc-arc -Wno-deprecated-declarations -framework Foundation \

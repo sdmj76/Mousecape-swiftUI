@@ -48,6 +48,25 @@ static NSString *MCLoginSessionIdentifier(void) {
     return nil;
 }
 
+// Shared by the app, CLI and Helper. Never restore another login's sheets.
+NSURL *MCSessionBackupDirectory(void) {
+    static NSURL *directory;
+    static NSObject *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    @synchronized (lock) {
+        if (!directory) {
+            NSString *session = MCLoginSessionIdentifier();
+            if (!session.length || [session containsString:@"/"]) return nil;
+            NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                                 inDomains:NSUserDomainMask].firstObject;
+            directory = [[support URLByAppendingPathComponent:@"Mousecape/Backups" isDirectory:YES]
+                         URLByAppendingPathComponent:session isDirectory:YES];
+        }
+        return directory;
+    }
+}
+
 static BOOL MCLoginSessionWasHandled(void) {
     NSString *current = MCLoginSessionIdentifier();
     if (current.length == 0) {
@@ -70,11 +89,7 @@ static void MCMarkLoginSessionHandled(void) {
 }
 
 static BOOL MCSystemBackupExists(void) {
-    bool registered = false;
-    MCIsCursorRegistered(CGSMainConnectionID(),
-                         (char *)backupStringForIdentifier(@"com.apple.coregraphics.Arrow").UTF8String,
-                         &registered);
-    return registered;
+    return MCBackupExists(backupStringForIdentifier(@"com.apple.coregraphics.Arrow"));
 }
 
 NSString *appliedCapePathForUser(NSString *user) {
@@ -292,10 +307,8 @@ static void reapplyForConsoleUserChange(NSString *user) {
     }
 
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (!MCSystemBackupExists()) {
-            MMLog("Session backup | trigger=console-user-change session=%s status=begin", session.UTF8String);
-            backupAllCursors();
-        }
+        MMLog("Session backup | trigger=console-user-change session=%s status=begin", session.UTF8String);
+        if (!backupAllCursors()) return;
         BOOL backupExists = MCSystemBackupExists();
         if (backupExists) {
             MCMarkLoginSessionHandled();

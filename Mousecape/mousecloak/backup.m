@@ -8,69 +8,115 @@
 
 #import "backup.h"
 #import "apply.h"
+#import "listen.h"
+#import "AdaptiveCursorIPC/AdaptiveCursorIPC.h"
 #import "MCDefs.h"
 
 NSString *backupStringForIdentifier(NSString *identifier) {
     return [NSString stringWithFormat:@"com.sdmj76.mousecape.backup.%@", identifier];
 }
 
-void backupCursorForIdentifier(NSString *ident) {
-    MMLog("  Backing up: %s", ident.UTF8String);
-
-//     For named cursors, check if registered; core cursors can be read without registration
-    if (![ident hasPrefix:@"com.apple.cursor"]) {
-        bool registered = false;
-        MCIsCursorRegistered(CGSMainConnectionID(), (char *)ident.UTF8String, &registered);
-        if (!registered) {
-            MMLog("    Skipped - cursor not registered");
-            return;
-        }
-    }
-
-    NSString *backupIdent = backupStringForIdentifier(ident);
-    bool registered = false;
-    MCIsCursorRegistered(CGSMainConnectionID(), (char *)backupIdent.UTF8String, &registered);
-
-//     don't re-back it up
-    if (registered) {
-        MMLog("    Skipped - backup already exists");
-        return;
-    }
-
-    NSDictionary *cape = capeWithIdentifier(ident);
-    if (!cape) {
-        MMLog("    Skipped - no cursor data available");
-        return;
-    }
-
-    NSUInteger frameCount = [cape[MCCursorDictionaryFrameCountKey] unsignedIntegerValue];
-    if (frameCount > MCMaxFrameCount) {
-        MMLog("    Skipped - %lu frames exceeds the supported maximum (%lu)",
-              (unsigned long)frameCount, (unsigned long)MCMaxFrameCount);
-        return;
-    }
-
-    // Preserve every frame reported by the system. The registration path in
-    // apply.m only reduces the frame count when long animations are unavailable.
-    BOOL success = applyCapeForIdentifier(cape, backupIdent, YES, YES);
-    MMLog("    Backup result: %s", success ? "SUCCESS" : "FAILED");
+NSURL *MCAnimationBackupURL(NSString *backupIdentifier) {
+    NSURL *directory = MCSessionBackupDirectory();
+    if ([backupIdentifier containsString:@"/"]) return nil;
+    return [directory URLByAppendingPathComponent:[backupIdentifier stringByAppendingPathExtension:@"plist"]];
 }
 
-void backupAllCursors(void) {
-    MMLog("=== backupAllCursors ===");
-    bool arrowRegistered = false;
-    MCIsCursorRegistered(CGSMainConnectionID(), (char *)backupStringForIdentifier(@"com.apple.coregraphics.Arrow").UTF8String, &arrowRegistered);
+BOOL MCBackupExists(NSString *backupIdentifier) {
+    bool registered = false;
+    MCIsCursorRegistered(CGSMainConnectionID(), (char *)backupIdentifier.UTF8String, &registered);
+    return registered || [MCAnimationBackupURL(backupIdentifier) checkResourceIsReachableAndReturnError:nil];
+}
 
-    if (arrowRegistered) {
-        MMLog("Skipping backup, backup already exists");
-//         we are already backed up
-        return;
+// Keep lossless originals independently of the 24-frame registration fallback.
+static BOOL MCWriteAnimationBackup(NSDictionary *cape, NSURL *url) {
+    if (!url || ![NSFileManager.defaultManager createDirectoryAtURL:url.URLByDeletingLastPathComponent
+                                      withIntermediateDirectories:YES attributes:nil error:nil]) return NO;
+    NSMutableDictionary *snapshot = cape.mutableCopy;
+    NSMutableArray *sheets = [NSMutableArray array];
+    for (id image in cape[MCCursorDictionaryRepresentationsKey]) {
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:(__bridge CGImageRef)image];
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        if (!png.length) return NO;
+        [sheets addObject:png];
     }
-    // Backup all cursors (default + synonyms)
-    MMLog("--- Backing up all cursors ---");
+    snapshot[MCCursorDictionaryRepresentationsKey] = sheets;
+    return sheets.count && MCWriteBinaryPlist(snapshot, url.path, YES);
+}
+
+NSDictionary *MCReadAnimationBackup(NSURL *url) {
+    NSDictionary *snapshot = [NSDictionary dictionaryWithContentsOfURL:url];
+    NSArray *sheets = snapshot[MCCursorDictionaryRepresentationsKey];
+    if (![sheets isKindOfClass:NSArray.class] || !sheets.count) return nil;
+    for (NSString *key in @[MCCursorDictionaryFrameCountKey, MCCursorDictionaryFrameDuratiomKey,
+                            MCCursorDictionaryPointsWideKey, MCCursorDictionaryPointsHighKey,
+                            MCCursorDictionaryHotSpotXKey, MCCursorDictionaryHotSpotYKey]) {
+        if (![snapshot[key] isKindOfClass:NSNumber.class]) return nil;
+    }
+    NSUInteger frames = [snapshot[MCCursorDictionaryFrameCountKey] unsignedIntegerValue];
+    if (!frames || frames > MCMaxFrameCount) return nil;
+    NSMutableArray *images = [NSMutableArray array];
+    for (NSData *png in sheets) {
+        if (![png isKindOfClass:NSData.class]) return nil;
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithData:png];
+        if (!rep.CGImage || rep.pixelsHigh % frames) return nil;
+        [images addObject:(__bridge id)rep.CGImage];
+    }
+    NSMutableDictionary *cape = snapshot.mutableCopy;
+    cape[MCCursorDictionaryRepresentationsKey] = images;
+    return cape;
+}
+
+BOOL backupCursorForIdentifier(NSString *ident) {
+    NSString *backupIdent = backupStringForIdentifier(ident);
+    if (MCBackupExists(backupIdent)) return YES;
+
+    // Some named cursors are absent on a given OS build.
+    NSDictionary *cape = capeWithIdentifier(ident);
+    if (!cape) return YES;
+
+    NSUInteger frames = [cape[MCCursorDictionaryFrameCountKey] unsignedIntegerValue];
+    if (frames > MCMaxFrameCount) {
+        MMLog("Backup exceeds supported frame count: %s (%lu)", ident.UTF8String, (unsigned long)frames);
+        return NO;
+    }
+    // Never accept a compatibility registration as the source of truth.
+    // A cold Helper must not trigger a capability probe on the main thread.
+    BOOL success = NO;
+    if (frames <= 24) {
+        success = applyCapeForIdentifier(cape, backupIdent, YES, YES);
+    } else if ([MCIPCachedRegistrationStatus() hasPrefix:@"verified-"]) {
+        CGSize size = CGSizeMake([cape[MCCursorDictionaryPointsWideKey] doubleValue],
+                                 [cape[MCCursorDictionaryPointsHighKey] doubleValue]);
+        CGPoint hotspot = CGPointMake([cape[MCCursorDictionaryHotSpotXKey] doubleValue],
+                                      [cape[MCCursorDictionaryHotSpotYKey] doubleValue]);
+        CGFloat interval = [cape[MCCursorDictionaryFrameDuratiomKey] doubleValue];
+        int seed = 0;
+        if (MCIPCRegister(CGSMainConnectionID(), backupIdent.UTF8String, true, true, size,
+                          hotspot, frames, interval, cape[MCCursorDictionaryRepresentationsKey],
+                          &seed) == kCGErrorSuccess) {
+            NSDictionary *copy = capeWithIdentifier(backupIdent);
+            success = [copy[MCCursorDictionaryFrameCountKey] unsignedIntegerValue] == frames &&
+                fabs([copy[MCCursorDictionaryFrameDuratiomKey] doubleValue] - interval) < 1e-6;
+            if (!success) {
+                CGSRemoveRegisteredCursor(CGSMainConnectionID(), (char *)backupIdent.UTF8String, true);
+            }
+        }
+    }
+    if (!success) {
+        success = MCWriteAnimationBackup(cape, MCAnimationBackupURL(backupIdent));
+    }
+    MMLog("Backup %s: %s", ident.UTF8String, success ? "SUCCESS" : "FAILED");
+    return success;
+}
+
+BOOL backupAllCursors(void) {
+    // A failed restore can leave any subset of backups, including Arrow.
+    __block BOOL success = YES;
     MCEnumerateAllCursorIdentifiers(^(NSString *name) {
-        backupCursorForIdentifier(name);
+        @autoreleasepool {
+            if (!backupCursorForIdentifier(name)) success = NO;
+        }
     });
-    // no need to backup core cursors
-    MMLog("=== backupAllCursors complete ===");
+    return success;
 }

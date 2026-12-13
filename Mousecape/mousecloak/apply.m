@@ -206,9 +206,19 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
         return NO;
     }
 
-    if (frameCount > systemCursorFrameLimit && !MCIPCSupportsLongAnimations()) {
+    // A short theme can still restore a long system backup. The Helper may
+    // have skipped prewarming in this case. Never run its cold probe in UI code.
+    BOOL coldUI = frameCount > systemCursorFrameLimit && NSThread.isMainThread &&
+                  NSApp != nil && !MCIPCachedRegistrationStatus();
+    if (coldUI) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            MCIPCPrepareForLongAnimations();
+        });
+    }
+    if (frameCount > systemCursorFrameLimit && (coldUI || !MCIPCSupportsLongAnimations())) {
         MMLog("Full-frame fallback | cursor=%s status=begin reason=%s stored_frames=%lu target_frames=%lu",
-              ident.UTF8String, MCIPCRegistrationStatus(NO).UTF8String, (unsigned long)frameCount, (unsigned long)systemCursorFrameLimit);
+              ident.UTF8String, coldUI ? "probe-pending" : MCIPCRegistrationStatus(NO).UTF8String,
+              (unsigned long)frameCount, (unsigned long)systemCursorFrameLimit);
         NSArray *reducedImages = MCDownsampleImagesForCompatibility(images, frameCount, systemCursorFrameLimit);
         if (!reducedImages) {
             MMLog("Full-frame fallback | cursor=%s status=failed stage=downsample",
@@ -555,7 +565,10 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
             MMLog("--- Calling resetAllCursors ---");
             resetAllCursors();
             MMLog("--- Calling backupAllCursors ---");
-            backupAllCursors();
+            if (!backupAllCursors()) {
+                MMLog("Aborting fresh apply because a cursor could not be backed up");
+                return NO;
+            }
         } else {
             MMLog("--- Skipping reset/backup (reapply mode) ---");
         }
