@@ -1,3 +1,35 @@
+### v1.3.0 - Full-Frame Animations and Automatic Theme Switching
+
+**What's New**
+
+- **Full-frame animations** — Mousecape now stores up to 512 frames per animated cursor.
+  - Mousecape checks your Mac’s playback support automatically. View the result in Settings > Advanced.
+  - If full-frame playback is unavailable, Mousecape plays a temporary 24-frame copy with the same loop duration.
+- **Automatic theme switching** — Choose separate cursor themes for Light and Dark Mode. Mousecape switches themes when your Mac’s appearance changes.
+- **Menu bar switching** — Switch themes directly from the menu bar without opening the main app.
+- **Cursor shadows** — Add a shadow to make custom cursors easier to see against different backgrounds.
+- **MacBook Neo Compatibility Mode** — Helps prevent custom cursors from reverting to the system pointer. Enabled by default on MacBook Neo.
+
+**Improvements**
+
+- Higher-resolution cursors stay sharper at larger sizes.
+- Cursor previews and the editor show finer image details.
+- Saving themes and converting Windows cursors is faster and uses less memory. Progress indicators show how far along theme application and cursor conversion are.
+- Reduced pointer flicker when switching themes.
+- Refined Liquid Glass effects and improved the experience of working across multiple tabs.
+
+**Bug Fixes**
+
+- Fixed an issue that prevented Mousecape from recognizing and importing some Windows cursors.
+- Corrected the mapping of the Windows “Busy” and “Working in Background” cursors.
+- Fixed a problem saving themes on some Intel Macs.
+- Fixed an issue that could prevent themes from applying at login after an app update.
+- Improved system cursor backups and fixed problems restoring the default cursors.
+
+> **Note** — Reimport the original files to recover animation frames and image detail discarded by earlier versions.
+
+---
+
 ### v1.2.0 - Animation & Hotspot Editing Upgrade
 
 **What's New:**
