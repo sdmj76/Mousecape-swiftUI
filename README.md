@@ -51,11 +51,16 @@ English | [中文](README_zh.md)
 ## Features
 
 - Customize Mac system cursors, supporting both static and animated cursors
-- Preserve longer animations with verified registration and a 24-frame compatibility fallback; see [full-frame animation support and validation scope](docs/full-frame-animations.md).
+- **Full-frame animations** — Store up to 512 frames per cursor and play every saved frame on supported Macs
+- **High-resolution cursors** — Mousecape generates multiple sizes from the original image to preserve detail at larger pointer sizes
+- **MacBook Neo support** — Compatibility mode is on by default on MacBook Neo to help prevent custom cursors from reverting to the system pointer
+- **Automatic appearance switching** — Choose separate themes for Light and Dark Mode and switch automatically with macOS
+- **Menu bar switching** — Change cursor themes from the menu bar without opening the main app
+- **Cursor shadows** — Add a shadow to make custom cursors easier to see against different backgrounds
 - One-click conversion of Windows cursor formats (.cur / .ani), mapping 85% of macOS cursor types
 - Intuitive hotspot editing — drag the hotspot directly in the preview, or fine-tune with sliders and one-click centering
 - Animated/static cursor toggle — switch each theme between animated and static cursors, applied system-wide
-- Quickly preview Windows format pointers and support quick preview for macOS.
+- Preview Windows cursor files (.cur / .ani) with Quick Look in Finder
 - Left-hand mode: mirror cursors horizontally for left-handed users
 - Multi-language support: English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French
 
@@ -87,13 +92,13 @@ Example cursors are located in the [Example](Example/) directory, including the 
 <summary>Set Up Launch at Login</summary>
 
 1. Open the Mousecape app
-2. Go to **Settings > General** and enable **Launch at Login**
+2. Go to **Settings > General** and enable **Apply at Login**
 
-When enabled, Mousecape starts in the background at login and provides a menu bar icon that you can use to:
+When enabled, MousecapeHelper starts at login. With **Show Menu Bar Tool** turned on, you can use the menu bar icon to:
 - Open the Mousecape app
 - Reset to default system cursor
 
-> **Note:** The Helper always runs in the background for session monitoring. The "Show Menu Bar Tool" toggle only controls the menu bar icon visibility.
+> **Note:** Turning off **Show Menu Bar Tool** hides the icon. MousecapeHelper continues monitoring your session in the background.
 
 </details>
 <br>
@@ -104,10 +109,10 @@ When enabled, Mousecape starts in the background at login and provides a menu ba
   Mousecape supports one-click conversion of Windows cursor themes:
 
   1. Extract the downloaded Windows cursor package
-  2. Click the "+" button and select "Import Windows Cursors"
-  3. Select the folder containing the cursor files to import
+  2. Choose **File > Import from Windows...**
+  3. Select the folder containing the cursor files and a valid `.inf` file
 
-  If the folder contains an `*.inf` file, Mousecape will automatically parse it to map cursor files to the correct cursor types. Otherwise, it will use filename-based matching.
+  Folder imports require a valid `[Scheme.Reg]` section in an `.inf` file in the selected folder to match files to cursor types. Without one, drag individual `.cur` or `.ani` files into the editor.
 
 - Create Custom Cursor Sets
   1. Click the "+" button to add a new cursor set
@@ -115,6 +120,10 @@ When enabled, Mousecape starts in the background at login and provides a menu ba
   3. Drag and drop image or cursor files into the edit window
   4. Drag the hotspot in the preview or fine-tune it with sliders, and adjust other parameters
   5. Save and apply your theme
+
+> **High-resolution cursors**
+>
+> Mousecape generates multiple cursor sizes from the original image during import. For sharper results at larger pointer sizes, use high-resolution images or Windows cursor files. To get higher resolutions for cursors imported with an older version, reimport the original files.
 
 **Modern / Classic Mode**
 
@@ -126,16 +135,29 @@ Mousecape offers two `display / editing` modes, switchable via Settings > Appear
 </details>
 <br>
 <details>
+<summary>Full-Frame Animations</summary>
+
+Each cursor can store up to **512 frames**. Full playback of animations longer than 24 frames is currently supported on **Apple silicon (ARM) Macs** running **macOS 15 or later** that pass the compatibility check. Intel Macs have not been tested.
+
+Mousecape checks compatibility automatically. View the result under **Settings > Advanced > High Frame Rate Cursor Support**.
+
+If full playback is unavailable, Mousecape plays a temporary 24-frame copy with the same loop duration. The theme file keeps all saved frames.
+
+> If an older version reduced an animation to 24 frames, reimport the original animation file to restore the missing frames.
+
+</details>
+<br>
+<details>
 <summary>Import/Export .cape Format Cursors (For sharing)</summary>
 
-- Click the "Import" button, then select the **.cape** format cursor file in the Finder window
-- Or drag and drop **.cape** files directly onto the app window to import
-- Or double-click a **.cape** file in Finder to open it directly in Mousecape
-- Click the "Export" button, then choose where to save the **.cape** cursor file
+- Choose **File > Import Cape...** and select a **.cape** file
+- Or drag **.cape** files onto the Mousecape home screen to import them
+- Or double-click a **.cape** file in Finder to import it
+- Select a theme, choose **File > Export Cape...**, then choose where to save it
 
 > **.cape** is Mousecape's proprietary cursor format, containing a complete set of cursors in one file
 >
-> **Note:** Cape files saved with v1.1.0+ store cursor images as HEIF when the Mac provides a HEIC encoder, falling back to PNG on Macs without one (common on older Intel models and some OpenCore Legacy Patcher setups). HEIF capes may not be compatible with older versions of Mousecape. Existing cape files will be automatically upgraded to the new format when saved.
+> **Note:** Mousecape saves cursor images in HEIF format when possible. If HEIC encoding fails or the encoded image cannot be read back, Mousecape uses PNG. Older versions of Mousecape may not open themes containing HEIF images.
 
 </details>
 <br>
@@ -145,7 +167,6 @@ Mousecape offers two `display / editing` modes, switchable via Settings > Appear
 If you want to revert to the default macOS cursor, you can:
 
 - Click **macOS menu bar > File > Reset System Cursor**
-- Or use the keyboard shortcut **Cmd+R**
 
 </details>
 <br>
@@ -154,7 +175,7 @@ If you want to revert to the default macOS cursor, you can:
 
 If you want to extract the cursors currently in use, you can:
 
-- Click **macOS menu bar > File > Dump Current Cursor**
+- Choose **File > Dump Current Cursors** or press **⌘R**
 
 </details>
 
@@ -167,23 +188,41 @@ If you want to extract the cursors currently in use, you can:
 
 If you encounter issues, please check the common solutions below first. For more help, please [submit an Issue](https://github.com/sdmj76/Mousecape-swiftUI/issues).
 
-> **Due to macOS system limitations, Mousecape has the following restrictions:**
+> **Mousecape image size and animation frame limits**
 >
 > *Image Size Limit*
 >
 > - Maximum import size: **1024×1024 pixels** (larger images will be rejected)
-> - Cursor images are scaled to 1x/2x/5x/10x (32/64/160/320 pixels) by source resolution: ≤64px → 1x/2x, ≤160px → 1x/2x/5x, >160px → 1x/2x/5x/10x
-> - If the imported image is larger than the target size (up to 1024×1024), it will be automatically scaled down
+> - Mousecape uses the longest side of each frame to choose image sizes. Up to 64 pixels, it creates 1x and 2x images. From 65 to 160 pixels, it adds 5x. Above 160 pixels, it also adds 10x. These sizes correspond to square canvases of 32, 64, 160 and 320 pixels.
+> - Images larger than the target size are scaled down automatically
 > - If the imported image is smaller, it will be scaled up (may result in lower quality)
 >
 > *Animation Frame Limit*
 >
 > - A cape stores up to **512 frames** per cursor. Mousecape samples longer imports evenly and preserves the loop duration.
-> - Above 24 frames, Mousecape checks system support. If registration fails, it plays a temporary 24-frame copy and keeps the original frames in the cape.
+> - Full playback of animations longer than 24 frames depends on your Mac and macOS version. See “Animations look choppy or have only 24 frames” below.
 > - When a system cursor cannot be backed up at full length in WindowServer, Mousecape saves its complete image sheets for the current login. A restore that only plays 24 frames keeps the full backup for another attempt.
 >
 > Reimport the original animation to recover frames discarded by older versions.
 
+<br>
+<details>
+<summary>Animations look choppy or have only 24 frames</summary>
+
+1. Check that your Mac uses Apple silicon and runs macOS 15 or later. Intel Macs have not been tested.
+2. Open **Settings > Advanced > High Frame Rate Cursor Support**. If the feature is unavailable, click **Recheck**.
+3. If the feature is supported, check the frame count in the cursor editor. If the original animation had more than 24 frames but the older theme only has 24, reimport the original animation file.
+
+Learn more about [full-frame animation support](docs/full-frame-animations.md).
+
+</details>
+<br>
+<details>
+<summary>Cursors look blurry when enlarged</summary>
+
+The original image may have a low resolution, or an older theme may lack higher-resolution images. Reimport the original high-resolution image or Windows cursor file using the latest version of Mousecape. Saving an old `.cape` file again cannot restore lost detail.
+
+</details>
 <br>
 <details>
 <summary>Custom Cursor Only Applied in Mousecape App / Dock Area</summary>
@@ -217,7 +256,7 @@ The pointer must use the default color scheme (white outline, black fill) for Mo
 
 **MacBook Neo specific**
 
-Custom pointers on this model may currently be malfunctioning due to macOS power-saving policies. There are no plans to fix this issue at this time due to a lack of testing devices; we await an official update from Apple. [Related discussions](https://www.reddit.com/r/macbook/comments/1rvde0d/strange_laggy_cursor_issue_with_neo/)
+If a custom cursor reverts to the system pointer, check that **MacBook Neo Compatibility Mode** is enabled under **Settings > General > Cursor**. Mousecape enables this option by default on MacBook Neo. [Related discussion](https://www.reddit.com/r/macbook/comments/1rvde0d/strange_laggy_cursor_issue_with_neo/)
 
 ## Donate
 
