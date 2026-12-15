@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   build:
+    name: build (Release)
     # xcode-27 镜像：macOS 27 + Xcode 27.x（仅 arm64 主机，已 GA）。
     # 工程不覆盖 ARCHS，仍按 ARCHS_STANDARD 产出 arm64 + x86_64 的 Universal Binary。
     runs-on: xcode-27
