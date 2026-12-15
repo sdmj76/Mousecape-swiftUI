@@ -28,6 +28,8 @@
 		<dict>
 			<key>QLSupportedContentTypes</key>
 			<array>
+				<string>com.microsoft.cur</string>
+				<string>com.microsoft.ani</string>
 				<string>com.sdmj76.mousecape.windows-cur</string>
 				<string>com.sdmj76.mousecape.windows-ani</string>
 			</array>
