@@ -94,6 +94,13 @@
 		FAEE652F18A047E8003AA182 /* MCLibraryController.m in Sources */ = {isa = PBXBuildFile; fileRef = FAEE651718A047E8003AA182 /* MCLibraryController.m */; };
 		FAEE653218A047E8003AA182 /* MCCursor.m in Sources */ = {isa = PBXBuildFile; fileRef = FAEE651E18A047E8003AA182 /* MCCursor.m */; };
 		FAEE653318A047E8003AA182 /* MCCursorLibrary.m in Sources */ = {isa = PBXBuildFile; fileRef = FAEE652018A047E8003AA182 /* MCCursorLibrary.m */; };
+		C0DE00000000000000000011 /* NativeCursorBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000001 /* NativeCursorBridge.m */; };
+		C0DF00000000000000000011 /* AdaptiveCursorIPC.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DF00000000000000000001 /* AdaptiveCursorIPC.m */; };
+		C0DE00000000000000000012 /* NativeCursorBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000001 /* NativeCursorBridge.m */; };
+		C0DF00000000000000000012 /* AdaptiveCursorIPC.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DF00000000000000000001 /* AdaptiveCursorIPC.m */; };
+		C0DA00000000000000000012 /* CursorIPCReport.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DA00000000000000000001 /* CursorIPCReport.m */; };
+		C0DE00000000000000000013 /* NativeCursorBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000001 /* NativeCursorBridge.m */; };
+		C0DF00000000000000000013 /* AdaptiveCursorIPC.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DF00000000000000000001 /* AdaptiveCursorIPC.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -264,6 +271,12 @@
 		FAEE651E18A047E8003AA182 /* MCCursor.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MCCursor.m; sourceTree = "<group>"; };
 		FAEE651F18A047E8003AA182 /* MCCursorLibrary.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MCCursorLibrary.h; sourceTree = "<group>"; };
 		FAEE652018A047E8003AA182 /* MCCursorLibrary.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MCCursorLibrary.m; sourceTree = "<group>"; };
+		C0DE00000000000000000001 /* NativeCursorBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NativeCursorBridge.m; sourceTree = "<group>"; };
+		C0DF00000000000000000001 /* AdaptiveCursorIPC.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AdaptiveCursorIPC/AdaptiveCursorIPC.m; sourceTree = "<group>"; };
+		C0DA00000000000000000001 /* CursorIPCReport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AdaptiveCursorIPC/CursorIPCReport.m; sourceTree = "<group>"; };
+		C0DE00000000000000000002 /* NativeCursorBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeCursorBridge.h; sourceTree = "<group>"; };
+		C0DF00000000000000000002 /* AdaptiveCursorIPC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AdaptiveCursorIPC/AdaptiveCursorIPC.h; sourceTree = "<group>"; };
+		C0DA00000000000000000002 /* CursorIPCReport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AdaptiveCursorIPC/CursorIPCReport.h; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -520,6 +533,12 @@
 				FA8FF76D189D66CB00750E51 /* backup.m */,
 				FA8FF76F189D66D100750E51 /* apply.h */,
 				FA8FF770189D66D800750E51 /* apply.m */,
+				C0DE00000000000000000001 /* NativeCursorBridge.m */,
+				C0DF00000000000000000001 /* AdaptiveCursorIPC.m */,
+				C0DA00000000000000000001 /* CursorIPCReport.m */,
+				C0DE00000000000000000002 /* NativeCursorBridge.h */,
+				C0DF00000000000000000002 /* AdaptiveCursorIPC.h */,
+				C0DA00000000000000000002 /* CursorIPCReport.h */,
 				FA8FF772189D67AA00750E51 /* create.h */,
 				FA8FF773189D67B100750E51 /* create.m */,
 				FA359850189E035200288163 /* listen.h */,
@@ -795,6 +814,8 @@
 				DE2E17552F5B2BEE00055E78 /* NSBitmapImageRep+ColorSpace.m in Sources */,
 				DE2E17532F5B2BD500055E78 /* MCDefs.m in Sources */,
 				DE2E174F2F5B2BB500055E78 /* apply.m in Sources */,
+				C0DE00000000000000000011 /* NativeCursorBridge.m in Sources */,
+				C0DF00000000000000000011 /* AdaptiveCursorIPC.m in Sources */,
 				DE2E17502F5B2BBF00055E78 /* backup.m in Sources */,
 				DE2E17522F5B2BD100055E78 /* MCPrefs.m in Sources */,
 				DE2E17562F5B2BFC00055E78 /* DebugLogger.swift in Sources */,
@@ -822,6 +843,9 @@
 				DE525A832EFE93C200A315A3 /* OrderedSetSortedInsert.swift in Sources */,
 				DE525A852EFE93C200A315A3 /* DirectoryLocations.swift in Sources */,
 				FAAEF950189EFC9800145DF8 /* apply.m in Sources */,
+				C0DE00000000000000000012 /* NativeCursorBridge.m in Sources */,
+				C0DF00000000000000000012 /* AdaptiveCursorIPC.m in Sources */,
+				C0DA00000000000000000012 /* CursorIPCReport.m in Sources */,
 				DE6B14B42F0512EE00742257 /* WindowsCursorParser.swift in Sources */,
 				FAEE653218A047E8003AA182 /* MCCursor.m in Sources */,
 				FAAEF958189F4F8200145DF8 /* scale.m in Sources */,
@@ -858,6 +882,8 @@
 				FAAEF957189F4ED300145DF8 /* scale.m in Sources */,
 				FA8FF76B189D664400750E51 /* restore.m in Sources */,
 				FA8FF771189D66D800750E51 /* apply.m in Sources */,
+				C0DE00000000000000000013 /* NativeCursorBridge.m in Sources */,
+				C0DF00000000000000000013 /* AdaptiveCursorIPC.m in Sources */,
 				FAC69FDD189D636700BC829D /* MCDefs.m in Sources */,
 				DEBC96002F16577D004E6C07 /* MCLogger.m in Sources */,
 				FA8FF774189D67B100750E51 /* create.m in Sources */,
@@ -910,7 +936,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape.QuickLook;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -938,7 +964,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape.QuickLook;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -965,7 +991,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape.QuickLookThumbnail;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -993,7 +1019,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape.QuickLookThumbnail;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1028,6 +1054,7 @@
 					"$(inherited)",
 				);
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "MousecapeHelper/MousecapeHelper-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MousecapeHelper;
@@ -1037,7 +1064,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.MousecapeHelper;
@@ -1078,6 +1105,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "MousecapeHelper/MousecapeHelper-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MousecapeHelper;
@@ -1087,7 +1115,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.MousecapeHelper;
@@ -1235,6 +1263,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "Mousecape/Mousecape-Prefix.pch";
+				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = "Mousecape/Mousecape-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Mousecape;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1242,7 +1271,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1271,6 +1300,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "Mousecape/Mousecape-Prefix.pch";
+				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = "Mousecape/Mousecape-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Mousecape;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1278,7 +1308,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";

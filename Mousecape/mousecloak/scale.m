@@ -33,47 +33,17 @@ BOOL setCursorScale(float dbl) {
         return NO;
     }
 
-    BOOL cgsSuccess = NO;
-    BOOL prefSuccess = NO;
-
-    // Method 1: Use CGS API (immediate effect)
+    // Apply via the CGS private API (immediate, session-scoped effect).
+    // We intentionally no longer write com.apple.universalaccess /
+    // mouseDriverCursorSize: that write is denied on modern macOS (sandbox)
+    // and only mirrored the System Settings "pointer size" slider, which is
+    // cosmetic. Mousecape persists its own scale via MCPreferencesCursorScaleKey.
     CGError err = CGSSetCursorScale(CGSMainConnectionID(), dbl);
     if (err == noErr) {
-        MMLog(GREEN "CGSSetCursorScale succeeded (%.1fx)" RESET, dbl);
-        cgsSuccess = YES;
-    } else {
-        MMLog(YELLOW "CGSSetCursorScale failed (error %d)" RESET, err);
-    }
-
-    // Method 2: Update system preference (for persistence and system settings UI sync)
-    // System settings only support scale >= 1.0 (magnification only, no shrinking)
-    if (dbl >= 1.0) {
-        CFPreferencesSetAppValue(CFSTR("mouseDriverCursorSize"),
-                                 (__bridge CFNumberRef)@(dbl),
-                                 CFSTR("com.apple.universalaccess"));
-
-        if (CFPreferencesAppSynchronize(CFSTR("com.apple.universalaccess"))) {
-            MMLog("System preference updated to %.1fx", dbl);
-            prefSuccess = YES;
-
-            // Notify system of preference change
-            CFNotificationCenterPostNotification(
-                CFNotificationCenterGetDistributedCenter(),
-                CFSTR("com.apple.accessibility.cache.cursor.size"),
-                NULL, NULL, true);
-        } else {
-            MMLog(YELLOW "Failed to sync accessibility preferences" RESET);
-        }
-    } else {
-        MMLog("System preference not updated (scale < 1.0, shrinking not supported)");
-    }
-
-    // Success if either method worked
-    if (cgsSuccess || prefSuccess) {
         MMLog(GREEN "Cursor scale set to %.1fx" RESET, dbl);
         return YES;
-    } else {
-        MMLog(RED "Failed to set cursor scale!" RESET);
-        return NO;
     }
+
+    MMLog(RED "Failed to set cursor scale (CGError %d)!" RESET, err);
+    return NO;
 }

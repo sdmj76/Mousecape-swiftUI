@@ -2,201 +2,235 @@
 //  MCLogger.m
 //  Mousecape
 //
-//  Debug logging system for Mousecape.
-//  Only active when DEBUG macro is defined.
-//
 
 #import "MCLogger.h"
-
-#ifdef DEBUG
-
-#include <stdarg.h>
-#include <unistd.h>
-#include <pthread.h>
 #import <AppKit/AppKit.h>
+#include <os/lock.h>
+#include <stdatomic.h>
+#include <sys/stat.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
 
-static FILE *logFile = NULL;
-static NSString *logFilePath = nil;
-static NSDateFormatter *timestampFormatter = nil;
-static id workspaceNotificationObserver = nil;
-static pthread_mutex_t logMutex = PTHREAD_MUTEX_INITIALIZER;
+static CFStringRef const preferenceDomain = CFSTR("com.sdmj76.Mousecape");
+static CFStringRef const preferenceKey = CFSTR("MCDebugModeEnabled");
+static NSString *const preferenceChanged = @"com.sdmj76.Mousecape.debugModeChanged";
+static const off_t maxLogSize = 5 * 1024 * 1024;
+static const unsigned long long maxTotalSize = 100 * 1024 * 1024;
 
-// Forward declarations
-static void MCLoggerCleanOldLogs(void);
-static void MCLoggerRegisterForShutdown(void);
+static atomic_bool enabled;
+static atomic_bool consoleEnabled;
+static os_unfair_lock logLock = OS_UNFAIR_LOCK_INIT;
+static FILE *logFile;
+static NSISO8601DateFormatter *timestampFormatter;
 
-void MCLoggerInit(void) {
-    // Initialize timestamp formatter (only once)
-    static dispatch_once_t formatterOnce;
-    dispatch_once(&formatterOnce, ^{
-        timestampFormatter = [[NSDateFormatter alloc] init];
-        [timestampFormatter setDateFormat:@"HH:mm:ss.SSS"];
-    });
+NSURL *MCLoggerLogsDirectory(void) {
+    return [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/Mousecape"]
+                     isDirectory:YES];
+}
 
-    // Log file path: ~/Library/Logs/Mousecape/mousecloak_YYYY-MM-DD_HH-MM-SS.log
-    NSString *logsDir = [@"~/Library/Logs/Mousecape" stringByExpandingTildeInPath];
-
-    // Create directory
-    [[NSFileManager defaultManager] createDirectoryAtPath:logsDir
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
-
-    // Clean old logs (keep only last 24 hours)
-    MCLoggerCleanOldLogs();
-
-    // Generate timestamped filename
-    NSDateFormatter *fileFormatter = [[NSDateFormatter alloc] init];
-    [fileFormatter setDateFormat:@"yyyy-MM-dd_HH-mm-ss"];
-    NSString *timestamp = [fileFormatter stringFromDate:[NSDate date]];
-
-    logFilePath = [logsDir stringByAppendingPathComponent:
-                   [NSString stringWithFormat:@"mousecloak_%@.log", timestamp]];
-
-    logFile = fopen([logFilePath UTF8String], "a");
-
-    if (logFile) {
-        // Redirect stderr to log file to capture system framework errors
-        dup2(fileno(logFile), STDERR_FILENO);
-
-        // Write header information
-        NSOperatingSystemVersion ver = [[NSProcessInfo processInfo] operatingSystemVersion];
-        MCLoggerWrite("=== Mousecape Debug Log ===");
-        MCLoggerWrite("Time: %s", [[NSDate date] description].UTF8String);
-        MCLoggerWrite("macOS: %ld.%ld.%ld", (long)ver.majorVersion, (long)ver.minorVersion, (long)ver.patchVersion);
-        MCLoggerWrite("User: %s", NSUserName().UTF8String);
-        MCLoggerWrite("Home: %s", NSHomeDirectory().UTF8String);
-        MCLoggerWrite("Process: %s (PID: %d)",
-                      [[[NSProcessInfo processInfo] processName] UTF8String],
-                      [[NSProcessInfo processInfo] processIdentifier]);
-        MCLoggerWrite("Log file: %s", logFilePath.UTF8String);
-
-        // Log user preferences
-        MCLoggerWrite("--- User Preferences ---");
-
-        // Read MCAppliedCursor from CFPreferences (kCFPreferencesAnyHost)
-        CFStringRef appliedCursor = CFPreferencesCopyValue(
-            CFSTR("MCAppliedCursor"),
-            CFSTR("com.sdmj76.Mousecape"),
-            kCFPreferencesCurrentUser,
-            kCFPreferencesAnyHost
-        );
-        if (appliedCursor) {
-            MCLoggerWrite("  MCAppliedCursor: %s", [(__bridge NSString *)appliedCursor UTF8String]);
-            CFRelease(appliedCursor);
+static void pruneOldLogs(NSURL *directory) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSArray *keys = @[NSURLContentModificationDateKey, NSURLFileSizeKey, NSURLIsRegularFileKey];
+    NSArray<NSURL *> *files = [manager contentsOfDirectoryAtURL:directory includingPropertiesForKeys:keys
+                                                       options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+    NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-24 * 60 * 60];
+    NSMutableArray<NSURL *> *logs = [NSMutableArray array];
+    for (NSURL *file in files) {
+        if (![file.pathExtension isEqualToString:@"log"]) continue;
+        NSDictionary *values = [file resourceValuesForKeys:keys error:nil];
+        if (![values[NSURLIsRegularFileKey] boolValue] || !values[NSURLContentModificationDateKey]) continue;
+        if ([values[NSURLContentModificationDateKey] compare:cutoff] == NSOrderedAscending) {
+            [manager removeItemAtURL:file error:nil];
         } else {
-            MCLoggerWrite("  MCAppliedCursor: (not set)");
+            [logs addObject:file];
         }
-
-        // Read MCCursorScale from CFPreferences (kCFPreferencesAnyHost)
-        CFPropertyListRef cursorScale = CFPreferencesCopyValue(
-            CFSTR("MCCursorScale"),
-            CFSTR("com.sdmj76.Mousecape"),
-            kCFPreferencesCurrentUser,
-            kCFPreferencesAnyHost
-        );
-        if (cursorScale) {
-            if (CFGetTypeID(cursorScale) == CFNumberGetTypeID()) {
-                double scale = 0;
-                CFNumberGetValue(cursorScale, kCFNumberDoubleType, &scale);
-                MCLoggerWrite("  MCCursorScale: %.2f", scale);
-            }
-            CFRelease(cursorScale);
-        } else {
-            MCLoggerWrite("  MCCursorScale: (not set)");
-        }
-
-        MCLoggerWrite("=============================");
-
-        // Register for shutdown notification to save logs
-        MCLoggerRegisterForShutdown();
     }
+
+    [logs sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
+        return [[b resourceValuesForKeys:keys error:nil][NSURLContentModificationDateKey]
+                compare:[a resourceValuesForKeys:keys error:nil][NSURLContentModificationDateKey]];
+    }];
+    unsigned long long retainedSize = 0;
+    for (NSURL *file in logs) {
+        unsigned long long size = [[file resourceValuesForKeys:keys error:nil][NSURLFileSizeKey] unsignedLongLongValue];
+        if (retainedSize + size > maxTotalSize - maxLogSize) {
+            [manager removeItemAtURL:file error:nil];
+        } else {
+            retainedSize += size;
+        }
+    }
+}
+
+static NSString *systemValue(const char *key) {
+    char value[256] = {0};
+    size_t size = sizeof(value);
+    if (sysctlbyname(key, value, &size, NULL, 0) == 0 && size < sizeof(value)) {
+        return [NSString stringWithUTF8String:value] ?: @"unknown";
+    }
+    return @"unknown";
+}
+
+static NSString *timestamp(void) {
+    if (!timestampFormatter) {
+        timestampFormatter = [[NSISO8601DateFormatter alloc] init];
+        timestampFormatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
+    }
+    return [timestampFormatter stringFromDate:NSDate.date];
+}
+
+static void closeLog(void) {
+    if (!logFile) return;
+    fclose(logFile);
+    logFile = NULL;
+}
+
+/// Open a fresh file after a toggle, rotation, or removal from Finder.
+static void ensureLogOpen(void) {
+    if (logFile) {
+        struct stat status;
+        if (fstat(fileno(logFile), &status) == 0 && status.st_nlink > 0 && status.st_size < maxLogSize) return;
+        closeLog();
+    }
+
+    NSURL *directory = MCLoggerLogsDirectory();
+    NSFileManager *manager = NSFileManager.defaultManager;
+    if (![manager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil]) return;
+    pruneOldLogs(directory);
+
+    NSProcessInfo *process = NSProcessInfo.processInfo;
+    NSString *name = [NSString stringWithFormat:@"%@-%d-XXXXXX.log", process.processName, process.processIdentifier];
+    NSURL *file = [directory URLByAppendingPathComponent:name];
+    char *path = strdup(file.fileSystemRepresentation);
+    if (!path) return;
+    int fd = mkstemps(path, 4);
+    if (fd >= 0) {
+        logFile = fdopen(fd, "a");
+        if (!logFile) {
+            close(fd);
+            unlink(path);
+        }
+    }
+    free(path);
+    if (!logFile) return;
+
+    NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+    uint32_t displayCount = 0;
+    CGGetActiveDisplayList(0, NULL, &displayCount);
+    fprintf(logFile, "[%s] Mousecape Debug Mode | process=%s pid=%d version=%s build=%s log_schema=2\n",
+            timestamp().UTF8String, process.processName.UTF8String, process.processIdentifier,
+            [info[@"CFBundleShortVersionString"] UTF8String] ?: "unknown",
+            [info[@"CFBundleVersion"] UTF8String] ?: "unknown");
+    fprintf(logFile, "[%s] System | macOS=%s model=%s architecture=%s logicalCPUs=%lu RAM=%llu MiB activeDisplays=%u\n",
+            timestamp().UTF8String, process.operatingSystemVersionString.UTF8String, systemValue("hw.model").UTF8String,
+            systemValue("hw.machine").UTF8String, (unsigned long)process.processorCount,
+            process.physicalMemory / (1024 * 1024), displayCount);
+    fflush(logFile);
+}
+
+static void refreshSetting(void) {
+    CFPreferencesSynchronize(preferenceDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    id value = CFBridgingRelease(CFPreferencesCopyValue(preferenceKey, preferenceDomain,
+                                                       kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
+    BOOL requested = [value isKindOfClass:NSNumber.class] && [value boolValue];
+
+    os_unfair_lock_lock(&logLock);
+    atomic_store(&enabled, requested);
+    if (requested) {
+        ensureLogOpen();
+    } else {
+        closeLog();
+    }
+    os_unfair_lock_unlock(&logLock);
+}
+
+void MCLoggerStart(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [NSDistributedNotificationCenter.defaultCenter
+            addObserverForName:preferenceChanged object:nil queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification *note) { refreshSetting(); }];
+
+        NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+        NSDictionary<NSNotificationName, NSString *> *events = @{
+            NSWorkspaceWillSleepNotification: @"System will sleep",
+            NSWorkspaceDidWakeNotification: @"System woke",
+            NSWorkspaceScreensDidSleepNotification: @"Displays slept",
+            NSWorkspaceScreensDidWakeNotification: @"Displays woke",
+            NSWorkspaceSessionDidResignActiveNotification: @"Session became inactive",
+            NSWorkspaceSessionDidBecomeActiveNotification: @"Session became active",
+            NSWorkspaceWillPowerOffNotification: @"System will shut down or log out"
+        };
+        for (NSNotificationName event in events) {
+            NSString *message = events[event];
+            [workspace addObserverForName:event object:nil queue:NSOperationQueue.mainQueue
+                               usingBlock:^(NSNotification *note) { MCLoggerWriteString(message.UTF8String); }];
+        }
+        refreshSetting();
+    });
+}
+
+void MCLoggerEnableConsole(void) {
+    atomic_store(&consoleEnabled, true);
+    refreshSetting();
+}
+
+BOOL MCLoggerIsEnabled(void) {
+    return atomic_load(&enabled);
+}
+
+BOOL MCLoggerSetEnabled(BOOL requested) {
+    BOOL previous = MCLoggerIsEnabled();
+    CFPreferencesSetValue(preferenceKey, requested ? kCFBooleanTrue : NULL, preferenceDomain,
+                          kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (!CFPreferencesSynchronize(preferenceDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)) {
+        CFPreferencesSetValue(preferenceKey, previous ? kCFBooleanTrue : NULL, preferenceDomain,
+                              kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        return NO;
+    }
+    refreshSetting();
+    [NSDistributedNotificationCenter.defaultCenter postNotificationName:preferenceChanged object:nil
+                                                               userInfo:nil deliverImmediately:YES];
+    return YES;
+}
+
+BOOL MCLoggerShouldLog(void) {
+    return MCLoggerIsEnabled() || atomic_load(&consoleEnabled);
 }
 
 void MCLoggerWrite(const char *format, ...) {
-    va_list args;
+    if (!MCLoggerShouldLog()) return;
 
-    pthread_mutex_lock(&logMutex);
-
-    // Output to stdout
-    va_start(args, format);
-    vfprintf(stdout, format, args);
-    fprintf(stdout, "\n");
-    fflush(stdout);
-    va_end(args);
-
-    // Output to file
-    if (logFile) {
-        // Add timestamp prefix
-        NSString *timestamp = [timestampFormatter stringFromDate:[NSDate date]];
-        fprintf(logFile, "[%s] ", timestamp.UTF8String);
-
+    os_unfair_lock_lock(&logLock);
+    if (atomic_load(&consoleEnabled)) {
+        va_list args;
         va_start(args, format);
-        vfprintf(logFile, format, args);
-        fprintf(logFile, "\n");
+        vfprintf(stdout, format, args);
         va_end(args);
-
-        fflush(logFile);  // Ensure immediate write
+        fputc('\n', stdout);
+        fflush(stdout);
     }
-
-    pthread_mutex_unlock(&logMutex);
+    if (MCLoggerIsEnabled()) {
+        ensureLogOpen();
+        if (logFile) {
+            fprintf(logFile, "[%s] ", timestamp().UTF8String);
+            va_list args;
+            va_start(args, format);
+            vfprintf(logFile, format, args);
+            va_end(args);
+            fputc('\n', logFile);
+            fflush(logFile);
+        }
+    }
+    os_unfair_lock_unlock(&logLock);
 }
 
-NSString *MCLoggerGetLogPath(void) {
-    return logFilePath;
+void MCLoggerWriteString(const char *message) {
+    MCLoggerWrite("%s", message);
 }
 
 void MCLoggerClose(void) {
-    if (logFile) {
-        MCLoggerWrite("=== Log End ===");
-        fflush(logFile);
-        fclose(logFile);
-        logFile = NULL;
-    }
-
-    // Remove shutdown observer
-    if (workspaceNotificationObserver) {
-        [[NSNotificationCenter defaultCenter] removeObserver:workspaceNotificationObserver];
-        workspaceNotificationObserver = nil;
-    }
+    os_unfair_lock_lock(&logLock);
+    atomic_store(&enabled, false);
+    closeLog();
+    os_unfair_lock_unlock(&logLock);
 }
-
-// Clean logs older than 24 hours
-static void MCLoggerCleanOldLogs(void) {
-    NSString *logsDir = [@"~/Library/Logs/Mousecape" stringByExpandingTildeInPath];
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSArray *files = [fm contentsOfDirectoryAtPath:logsDir error:nil];
-
-    if (!files) return;
-
-    NSDate *cutoffDate = [[NSDate date] dateByAddingTimeInterval:-24 * 60 * 60]; // 24 hours ago
-
-    for (NSString *filename in files) {
-        if (![filename hasSuffix:@".log"]) continue;
-
-        NSString *fullPath = [logsDir stringByAppendingPathComponent:filename];
-        NSDictionary *attrs = [fm attributesOfItemAtPath:fullPath error:nil];
-        NSDate *modDate = attrs[NSFileModificationDate];
-
-        if (modDate && [modDate compare:cutoffDate] == NSOrderedAscending) {
-            // File is older than 24 hours, delete it
-            [fm removeItemAtPath:fullPath error:nil];
-        }
-    }
-}
-
-// Register for system shutdown/logout notification to flush logs
-static void MCLoggerRegisterForShutdown(void) {
-    // Use NSWorkspace notifications for shutdown/logout
-    NSNotificationCenter *center = [[NSWorkspace sharedWorkspace] notificationCenter];
-
-    workspaceNotificationObserver = [center addObserverForName:NSWorkspaceWillPowerOffNotification
-                                                        object:nil
-                                                         queue:[NSOperationQueue mainQueue]
-                                                    usingBlock:^(NSNotification *note) {
-        MCLoggerWrite("=== System Shutdown/Logout Detected ===");
-        MCLoggerClose();
-    }];
-}
-
-#endif /* DEBUG */

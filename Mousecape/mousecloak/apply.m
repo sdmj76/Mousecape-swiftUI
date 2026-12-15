@@ -6,12 +6,64 @@
 //  Copyright (c) 2014 Alex Zielenski. All rights reserved.
 //
 
+#import "apply.h"
 #import "create.h"
 #import "backup.h"
 #import "restore.h"
 #import "MCPrefs.h"
 #import "NSBitmapImageRep+ColorSpace.h"
 #import "MCDefs.h"
+#include <math.h>
+#import "AdaptiveCursorIPC/AdaptiveCursorIPC.h"
+
+static const NSUInteger systemCursorFrameLimit = 24;
+
+// Returns a compatibility copy of every representation, or nil when any sprite
+// sheet cannot be downsampled. Shared by the capability-based fallback and the
+// post-registration fallback so both paths preserve the loop duration the same way.
+static NSArray * _Nullable MCDownsampleImagesForCompatibility(NSArray *images,
+                                                              NSUInteger fromCount,
+                                                              NSUInteger toCount) {
+    NSMutableArray *reducedImages = [NSMutableArray arrayWithCapacity:images.count];
+    NSUInteger index = 0;
+    for (id image in images) {
+        CGImageRef reduced = MCDownsampleSpriteSheetImage((__bridge CGImageRef)image, fromCount, toCount);
+        if (!reduced) {
+            MMLog("Compatibility downsample | status=failed rep=%lu from=%lu to=%lu",
+                  (unsigned long)index, (unsigned long)fromCount, (unsigned long)toCount);
+            return nil;
+        }
+        [reducedImages addObject:CFBridgingRelease(reduced)];
+        index++;
+    }
+    return reducedImages;
+}
+
+BOOL MCCapeContainsLongAnimationAtPath(NSString * _Nullable path) {
+    if (!path.length) {
+        return NO;
+    }
+
+    NSDictionary *cape = [NSDictionary dictionaryWithContentsOfFile:path];
+    if (![cape isKindOfClass:NSDictionary.class]) {
+        return NO;
+    }
+
+    NSDictionary *cursors = cape[MCCursorDictionaryCursorsKey];
+    if (![cursors isKindOfClass:NSDictionary.class]) {
+        return NO;
+    }
+
+    for (id value in cursors.allValues) {
+        if (![value isKindOfClass:NSDictionary.class]) {
+            continue;
+        }
+        if ([value[MCCursorDictionaryFrameCountKey] unsignedIntegerValue] > systemCursorFrameLimit) {
+            return YES;
+        }
+    }
+    return NO;
+}
 
 // Helper function to check if cursor type should be mirrored in left-hand mode
 static BOOL shouldMirrorCursorType(NSString *identifier) {
@@ -43,36 +95,37 @@ static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDu
     MMLog("  Frames: %lu, Duration: %.4f sec", (unsigned long)frameCount, frameDuration);
     MMLog("  Images array count: %lu", (unsigned long)[images count]);
 
-#ifdef DEBUG
-    // Log detailed image info in DEBUG mode
-    for (NSUInteger i = 0; i < images.count; i++) {
-        CGImageRef img = (__bridge CGImageRef)images[i];
-        if (img) {
-            MMLog("    Image[%lu]: %zux%zu pixels, %zu bpc, %zu bpp",
-                  (unsigned long)i,
-                  CGImageGetWidth(img),
-                  CGImageGetHeight(img),
-                  CGImageGetBitsPerComponent(img),
-                  CGImageGetBitsPerPixel(img));
+    if (MCLoggerIsEnabled()) {
+        for (NSUInteger i = 0; i < images.count; i++) {
+            CGImageRef img = (__bridge CGImageRef)images[i];
+            if (img) {
+                MMLog("    Image[%lu]: %zux%zu pixels, %zu bpc, %zu bpp",
+                      (unsigned long)i,
+                      CGImageGetWidth(img),
+                      CGImageGetHeight(img),
+                      CGImageGetBitsPerComponent(img),
+                      CGImageGetBitsPerPixel(img));
+            }
         }
     }
-#endif
 
-    // Validate and clamp hot spot to valid range to prevent CGError=1000
-    // The hot spot coordinates must be within cursor dimensions (0 <= hotSpot < MCMaxHotspotValue)
+    // Validate and clamp hot spot to valid range to prevent CGError=1000.
+    // The hot spot must lie within the cursor dimensions. Clamp against the
+    // actual size (which grows after shadow compositing) instead of a fixed
+    // 32-point value so edge hotspots of large/shadowed cursors are preserved.
     BOOL clamped = NO;
     if (hotSpot.x < 0) {
         hotSpot.x = 0;
         clamped = YES;
-    } else if (hotSpot.x > MCMaxHotspotValue) {
-        hotSpot.x = MCMaxHotspotValue;
+    } else if (size.width > 0 && hotSpot.x >= size.width) {
+        hotSpot.x = size.width - 1;
         clamped = YES;
     }
     if (hotSpot.y < 0) {
         hotSpot.y = 0;
         clamped = YES;
-    } else if (hotSpot.y > MCMaxHotspotValue) {
-        hotSpot.y = MCMaxHotspotValue;
+    } else if (size.height > 0 && hotSpot.y >= size.height) {
+        hotSpot.y = size.height - 1;
         clamped = YES;
     }
 
@@ -80,32 +133,123 @@ static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDu
         MMLog(YELLOW "  Hot spot was out of bounds, clamped to (%.1f, %.1f)" RESET, hotSpot.x, hotSpot.y);
     }
 
-    MMLog("  Calling CGSRegisterCursorWithImages...");
+    // The system wrapper rejects >24 frames before sending the data to WindowServer.
+    // Preserve the legacy path for short animations; the full-frame path requires successful registration and readback.
+    BOOL useNativeIPC = frameCount > systemCursorFrameLimit;
+    const char *registrationPath = useNativeIPC ? "native-full-frame" : "CoreGraphics";
+    NSTimeInterval startedAt = NSProcessInfo.processInfo.systemUptime;
+    MMLog("Cursor registration | status=begin path=%s cursor=%s frames=%lu interval=%.9f",
+          registrationPath, cursorName, (unsigned long)frameCount, frameDuration);
 
-    CGError err = CGSRegisterCursorWithImages(cid,
-                                              cursorName,
-                                              true,
-                                              true,
-                                              size,
-                                              hotSpot,
-                                              frameCount,
-                                              frameDuration,
-                                              (__bridge CFArrayRef)images,
-                                              &seed);
+    CGError err;
+    if (useNativeIPC) {
+        err = MCIPCRegister(cid, cursorName, true, true, size, hotSpot,
+                                   frameCount, frameDuration, images, &seed);
+        if (err != kCGErrorSuccess) {
+            // A verified interface can still reject a particular theme (for example
+            // WindowServer metadata validation or a concurrent failed recheck).
+            // Retry the same cursor with a 24-frame compatibility copy instead of
+            // dropping the cursor entirely.
+            MMLog("Cursor registration | path=native-full-frame cursor=%s status=failed CGError=%d; retrying compatibility path",
+                  cursorName, err);
+            NSArray *reducedImages = MCDownsampleImagesForCompatibility(images, frameCount, systemCursorFrameLimit);
+            if (reducedImages) {
+                CGFloat reducedDuration = frameDuration * (CGFloat)frameCount / systemCursorFrameLimit;
+                frameCount = systemCursorFrameLimit;
+                frameDuration = reducedDuration;
+                images = reducedImages;
+                registrationPath = "CoreGraphics-fallback";
+                seed = 0;
+                err = CGSRegisterCursorWithImages(cid, cursorName, true, true, size, hotSpot,
+                                                  frameCount, frameDuration,
+                                                  (__bridge CFArrayRef)images, &seed);
+            }
+        }
+    } else {
+        err = CGSRegisterCursorWithImages(cid, cursorName, true, true, size, hotSpot,
+                                         frameCount, frameDuration,
+                                         (__bridge CFArrayRef)images, &seed);
+    }
 
-    MMLog("  Result: %s (CGError=%d, seed=%d)",
-          (err == kCGErrorSuccess) ? "SUCCESS" : "FAILED", err, seed);
+    MMLog("Cursor registration | path=%s cursor=%s status=%s CGError=%d seed=%d elapsed_ms=%.1f",
+          registrationPath, cursorName, err == kCGErrorSuccess ? "success" : "failed", err, seed,
+          (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
+    if (err == kCGErrorSuccess && MCLoggerIsEnabled() &&
+        ([name isEqualToString:@"com.apple.coregraphics.Arrow"] || [name isEqualToString:@"com.apple.coregraphics.IBeam"])) {
+        CGSize actualSize;
+        CGPoint actualHotSpot;
+        NSUInteger actualFrames = 0;
+        CGFloat actualInterval = 0;
+        CFArrayRef actualImages = NULL;
+        MMLog("WindowServer readback | cursor=%s status=begin", cursorName);
+        CGError readError = CGSCopyRegisteredCursorImages(cid, cursorName, &actualSize, &actualHotSpot,
+                                                          &actualFrames, &actualInterval, &actualImages);
+        if (readError == kCGErrorSuccess) {
+            MMLog("WindowServer readback | cursor=%s status=%s expected_frames=%lu actual_frames=%lu expected_interval=%.9f actual_interval=%.9f",
+                  cursorName, actualFrames == frameCount && fabs(actualInterval - frameDuration) < 1e-5 ? "match" : "mismatch",
+                  (unsigned long)frameCount, (unsigned long)actualFrames, frameDuration, actualInterval);
+        } else {
+            MMLog("WindowServer readback | cursor=%s status=failed CGError=%d", cursorName, readError);
+        }
+        if (actualImages) CFRelease(actualImages);
+    }
 
     return (err == kCGErrorSuccess);
 }
 
-BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *ident, NSUInteger repeatCount) {
+BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *ident, NSUInteger repeatCount, BOOL applyShadow) {
     MMLog("=== applyCursorForIdentifier ===");
     MMLog("  Identifier: %s", ident.UTF8String);
 
     if (frameCount > MCMaxFrameCount || frameCount < 1) {
         MMLog(BOLD RED "Frame count of %s out of range [1...%lu]", ident.UTF8String, (unsigned long)MCMaxFrameCount);
         return NO;
+    }
+
+    // A short theme can still restore a long system backup. The Helper may
+    // have skipped prewarming in this case. Never run its cold probe in UI code.
+    BOOL coldUI = frameCount > systemCursorFrameLimit && NSThread.isMainThread &&
+                  NSApp != nil && !MCIPCachedRegistrationStatus();
+    if (coldUI) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            MCIPCPrepareForLongAnimations();
+        });
+    }
+    if (frameCount > systemCursorFrameLimit && (coldUI || !MCIPCSupportsLongAnimations())) {
+        MMLog("Full-frame fallback | cursor=%s status=begin reason=%s stored_frames=%lu target_frames=%lu",
+              ident.UTF8String, coldUI ? "probe-pending" : MCIPCRegistrationStatus(NO).UTF8String,
+              (unsigned long)frameCount, (unsigned long)systemCursorFrameLimit);
+        NSArray *reducedImages = MCDownsampleImagesForCompatibility(images, frameCount, systemCursorFrameLimit);
+        if (!reducedImages) {
+            MMLog("Full-frame fallback | cursor=%s status=failed stage=downsample",
+                  ident.UTF8String);
+            return NO;
+        }
+        frameDuration *= (CGFloat)frameCount / systemCursorFrameLimit;
+        frameCount = systemCursorFrameLimit;
+        images = reducedImages;
+    }
+
+    // Optional drop-shadow compositing (opt-in via MCCursorShadow preference).
+    // Runs after frame reduction so the shadow never bakes frames that the
+    // registration layer would immediately downsample away. Only theme cursors
+    // are shadowed (backups/restores pass applyShadow == NO). On failure the
+    // unshadowed images are registered unchanged.
+    if (applyShadow) {
+        CGSize shadowedSize = size;
+        CGPoint shadowedHotSpot = hotSpot;
+        NSArray *shadowedImages = MCShadowImagesAndAdjust(images, frameCount, size,
+                                                          &shadowedSize, &shadowedHotSpot);
+        if (shadowedImages) {
+            size = shadowedSize;
+            hotSpot = shadowedHotSpot;
+            images = shadowedImages;
+            MMLog("  Shadow compositing applied for %s (size %.1fx%.1f, hotspot %.1f,%.1f)",
+                  ident.UTF8String, size.width, size.height, hotSpot.x, hotSpot.y);
+        } else {
+            MMLog(YELLOW "  Shadow compositing skipped for %s - registering unshadowed" RESET,
+                  ident.UTF8String);
+        }
     }
 
     // Special handling for Arrow on newer macOS where the underlying name may have changed.
@@ -176,6 +320,84 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
     // Default behavior for all other cursors.
     MMLog("  Using default registration");
     return MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, ident);
+}
+
+// Each representation is a vertical strip of frames at its own pixel density.
+static NSArray *imagesByPaddingCursorCanvas(NSArray *images, NSUInteger frameCount,
+                                            CGSize size, CGSize paddedSize) {
+    if (frameCount < 1 || frameCount > MCMaxFrameCount || images.count == 0 ||
+        !isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0) {
+        return nil;
+    }
+
+    // Budget all padded RGBA strips together (256 MiB). Preflight every
+    // density before allocating bitmaps, including those used only at high zoom.
+    size_t remainingPixels = 64 * 1024 * 1024;
+    NSMutableArray<NSValue *> *dimensions = [NSMutableArray arrayWithCapacity:images.count];
+    for (id representation in images) {
+        CGImageRef image = (__bridge CGImageRef)representation;
+        size_t width = CGImageGetWidth(image);
+        size_t height = CGImageGetHeight(image);
+        size_t frameHeight = height / frameCount;
+        if (width == 0 || frameHeight == 0 || height % frameCount != 0) {
+            return nil;
+        }
+
+        double paddedWidth = round(width * (paddedSize.width / size.width));
+        double paddedFrameHeight = round(frameHeight * (paddedSize.height / size.height));
+        if (!isfinite(paddedWidth) || !isfinite(paddedFrameHeight) ||
+            paddedWidth < 1 || paddedFrameHeight < 1 ||
+            paddedWidth * paddedFrameHeight * frameCount > remainingPixels) {
+            MMLog(YELLOW "  Canvas padding skipped: %.0fx%.0f x %lu frames, %zu pixels remaining" RESET,
+                  paddedWidth, paddedFrameHeight, (unsigned long)frameCount, remainingPixels);
+            return nil;
+        }
+        remainingPixels -= (size_t)paddedWidth * (size_t)paddedFrameHeight * frameCount;
+        [dimensions addObject:[NSValue valueWithSize:NSMakeSize(paddedWidth, paddedFrameHeight)]];
+    }
+
+    NSMutableArray *paddedImages = [NSMutableArray arrayWithCapacity:images.count];
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!colorSpace) {
+        return nil;
+    }
+    for (NSUInteger i = 0; i < images.count; i++) {
+        CGImageRef image = (__bridge CGImageRef)images[i];
+        size_t width = CGImageGetWidth(image);
+        size_t frameHeight = CGImageGetHeight(image) / frameCount;
+        NSSize output = dimensions[i].sizeValue;
+        size_t outputWidth = (size_t)output.width;
+        size_t outputFrameHeight = (size_t)output.height;
+        size_t outputHeight = outputFrameHeight * frameCount;
+        CGContextRef canvas = CGBitmapContextCreate(NULL, outputWidth, outputHeight, 8, 0,
+                                                    colorSpace, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+        if (!canvas) {
+            break;
+        }
+        CGContextClearRect(canvas, CGRectMake(0, 0, outputWidth, outputHeight));
+        CGContextSetInterpolationQuality(canvas, kCGInterpolationNone);
+        BOOL drewAllFrames = YES;
+        for (NSUInteger index = 0; index < frameCount; index++) {
+            CGImageRef frame = CGImageCreateWithImageInRect(
+                image, CGRectMake(0, index * frameHeight, width, frameHeight));
+            if (!frame) {
+                drewAllFrames = NO;
+                break;
+            }
+            // Anchor each frame to the top left so the existing hotspot stays valid.
+            size_t y = outputHeight - index * outputFrameHeight - frameHeight;
+            CGContextDrawImage(canvas, CGRectMake(0, y, width, frameHeight), frame);
+            CGImageRelease(frame);
+        }
+        CGImageRef padded = drewAllFrames ? CGBitmapContextCreateImage(canvas) : NULL;
+        CGContextRelease(canvas);
+        if (!padded) {
+            break;
+        }
+        [paddedImages addObject:(__bridge_transfer id)padded];
+    }
+    CGColorSpaceRelease(colorSpace);
+    return paddedImages.count == images.count ? paddedImages : nil;
 }
 
 BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL restore, BOOL animateOnApply) {
@@ -287,15 +509,38 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
         applyFrameCount = 1;
     }
 
-    return applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue, hotSpot, size, images, identifier, 0);
+    // Optional drop-shadow compositing is applied inside applyCursorForIdentifier
+    // after frame reduction. Theme cursors (restore == NO) are shadowed when the
+    // MCCursorShadow preference is on; backups/restores keep the original glyphs.
+    BOOL applyShadow = !restore && MCFlag(MCPreferencesCursorShadowKey);
+
+    // Padding runs before shadow compositing (which happens inside
+    // applyCursorForIdentifier), so with both preferences enabled the shadow
+    // margins are added on top of the 96-point canvas.
+    const CGFloat minimumCanvas = 96.0;
+    if (!restore && MCShouldPadCursorCanvas() &&
+        (size.width < minimumCanvas || size.height < minimumCanvas)) {
+        CGSize paddedSize = CGSizeMake(MAX(size.width, minimumCanvas), MAX(size.height, minimumCanvas));
+        NSArray *paddedImages = imagesByPaddingCursorCanvas(images, applyFrameCount, size, paddedSize);
+        if (paddedImages && applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue,
+                                                      hotSpot, paddedSize, paddedImages, identifier, 0, applyShadow)) {
+            return YES;
+        }
+        MMLog("Cursor canvas padding failed for %s; using the original canvas", identifier.UTF8String);
+    }
+    return applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue, hotSpot, size, images, identifier, 0, applyShadow);
 }
 
 // Internal implementation with reapply mode support.
 // When isReapply is YES, skip resetAllCursors() + backupAllCursors() to avoid
 // the visible flash when re-applying the same cape (e.g. Helper startup, session change).
 // CGSRegisterCursorWithImages() can directly overwrite already-registered cursors.
-static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
+static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyProgressBlock progress) {
     @autoreleasepool {
+        // Hide the pointer while (re)registering cursors so the user never sees
+        // the intermediate flicker between reset/unregister and re-registration.
+        CGSHideCursor(CGSMainConnectionID());
+        @try {
         NSDictionary *cursors = dictionary[MCCursorDictionaryCursorsKey];
         NSString *name = dictionary[MCCursorDictionaryCapeNameKey];
         NSNumber *version = dictionary[MCCursorDictionaryCapeVersionKey];
@@ -320,36 +565,57 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
             MMLog("--- Calling resetAllCursors ---");
             resetAllCursors();
             MMLog("--- Calling backupAllCursors ---");
-            backupAllCursors();
+            if (!backupAllCursors()) {
+                MMLog("Aborting fresh apply because a cursor could not be backed up");
+                return NO;
+            }
         } else {
             MMLog("--- Skipping reset/backup (reapply mode) ---");
         }
 
         MMLog("--- Applying cursors ---");
 
+        BOOL preparedLongAnimations = NO;
         NSUInteger successCount = 0;
+        NSUInteger fullFrameCount = 0;
+        NSUInteger fallbackCount = 0;
         NSUInteger skippedCount = 0;
         NSUInteger failedCount = 0;
+        NSUInteger cursorIndex = 0;
 
         for (NSString *key in cursors) {
-            NSDictionary *cape = cursors[key];
-            MMLog("Hooking for %s", key.UTF8String);
+            @autoreleasepool {
+                NSDictionary *cape = cursors[key];
+                MMLog("Hooking for %s", key.UTF8String);
 
-            // Check if cursor has valid image data before attempting to apply
-            NSArray *reps = cape[MCCursorDictionaryRepresentationsKey];
-            if (!reps || reps.count == 0) {
-                MMLog(YELLOW "  Skipping cursor %s - no image data (Representations count: 0)" RESET, key.UTF8String);
-                skippedCount++;
-                continue;
-            }
+                // Check if cursor has valid image data before attempting to apply
+                NSArray *reps = cape[MCCursorDictionaryRepresentationsKey];
+                if (!reps || reps.count == 0) {
+                    MMLog(YELLOW "  Skipping cursor %s - no image data (Representations count: 0)" RESET, key.UTF8String);
+                    skippedCount++;
+                } else {
+                    BOOL longAnimation = animateOnApply &&
+                        [cape[MCCursorDictionaryFrameCountKey] unsignedIntegerValue] > systemCursorFrameLimit;
+                    if (longAnimation && !preparedLongAnimations) {
+                        MCIPCPrepareForLongAnimations();
+                        preparedLongAnimations = YES;
+                    }
 
-            BOOL success = applyCapeForIdentifier(cape, key, NO, animateOnApply);
-            if (!success) {
-                MMLog(YELLOW "  Failed to apply cursor %s - continuing with remaining cursors..." RESET, key.UTF8String);
-                failedCount++;
-            } else {
-                successCount++;
+                    BOOL success = applyCapeForIdentifier(cape, key, NO, animateOnApply);
+                    if (!success) {
+                        MMLog(YELLOW "  Failed to apply cursor %s - continuing with remaining cursors..." RESET, key.UTF8String);
+                        failedCount++;
+                    } else {
+                        successCount++;
+                        if (longAnimation) {
+                            if (MCIPCSupportsLongAnimations()) fullFrameCount++;
+                            else fallbackCount++;
+                        }
+                    }
+                }
             }
+            cursorIndex++;
+            if (progress) progress(cursorIndex, cursors.count, key);
         }
 
         MMLog("--- Application Summary ---");
@@ -357,6 +623,10 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
         MMLog("  Successfully applied: %lu", (unsigned long)successCount);
         MMLog("  Skipped (no images): %lu", (unsigned long)skippedCount);
         MMLog("  Failed: %lu", (unsigned long)failedCount);
+        // These counts describe the capability decision made before registration;
+        // a later native failure may still have used the compatibility fallback,
+        // which is logged per cursor above.
+        MMLog("  Long animations (capability): native=%lu fallback=%lu", (unsigned long)fullFrameCount, (unsigned long)fallbackCount);
 
         // Consider the cape application successful if at least one cursor was applied
         if (successCount == 0) {
@@ -375,99 +645,77 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply) {
         MMLog("========================================");
 
         return YES;
+        } @finally {
+            CGSShowCursor(CGSMainConnectionID());
+        }
     }
 }
 
 BOOL applyCape(NSDictionary *dictionary) {
-    return applyCapeInternal(dictionary, NO);
+    return applyCapeInternal(dictionary, NO, nil);
 }
 
 BOOL applyCapeReapply(NSDictionary *dictionary) {
-    return applyCapeInternal(dictionary, YES);
+    return applyCapeInternal(dictionary, YES, nil);
+}
+
+// Shared path validation + loading; the four public entry points differ only in
+// reapply mode and whether a progress block is supplied.
+static BOOL applyCapeAtPathInternal(NSString *path, BOOL isReapply, MCApplyProgressBlock progress) {
+    MMLog("========================================");
+    MMLog("=== applyCapeAtPath%s ===", isReapply ? "Reapply" : "");
+    MMLog("========================================");
+    MMLog("Input path: %s", path ? path.UTF8String : "(null)");
+
+    // Validate path
+    if (!path || path.length == 0) {
+        MMLog(BOLD RED "Invalid path" RESET);
+        return NO;
+    }
+
+    // Resolve symlinks and check for path traversal
+    NSString *realPath = [path stringByResolvingSymlinksInPath];
+    NSString *standardPath = [realPath stringByStandardizingPath];
+
+    MMLog("Real path: %s", realPath.UTF8String);
+    MMLog("Standard path: %s", standardPath.UTF8String);
+    MMLog("File exists: %s", [[NSFileManager defaultManager] fileExistsAtPath:standardPath] ? "YES" : "NO");
+    MMLog("File readable: %s", [[NSFileManager defaultManager] isReadableFileAtPath:standardPath] ? "YES" : "NO");
+
+    // Validate file extension
+    if (![[standardPath pathExtension] isEqualToString:@"cape"]) {
+        MMLog(BOLD RED "Invalid file extension - must be .cape" RESET);
+        return NO;
+    }
+
+    // Check file exists and is readable
+    if (![[NSFileManager defaultManager] isReadableFileAtPath:standardPath]) {
+        MMLog(BOLD RED "File not readable at path" RESET);
+        return NO;
+    }
+
+    MMLog("Loading cape file...");
+    NSDictionary *cape = [NSDictionary dictionaryWithContentsOfFile:standardPath];
+    if (cape) {
+        MMLog("Cape file loaded successfully, applying%s...", isReapply ? " in reapply mode" : "");
+        return applyCapeInternal(cape, isReapply, progress);
+    }
+    MMLog(BOLD RED "Could not parse valid cape file" RESET);
+    return NO;
 }
 
 BOOL applyCapeAtPath(NSString *path) {
-    MMLog("========================================");
-    MMLog("=== applyCapeAtPath ===");
-    MMLog("========================================");
-    MMLog("Input path: %s", path ? path.UTF8String : "(null)");
-
-    // Validate path
-    if (!path || path.length == 0) {
-        MMLog(BOLD RED "Invalid path" RESET);
-        return NO;
-    }
-
-    // Resolve symlinks and check for path traversal
-    NSString *realPath = [path stringByResolvingSymlinksInPath];
-    NSString *standardPath = [realPath stringByStandardizingPath];
-
-    MMLog("Real path: %s", realPath.UTF8String);
-    MMLog("Standard path: %s", standardPath.UTF8String);
-    MMLog("File exists: %s", [[NSFileManager defaultManager] fileExistsAtPath:standardPath] ? "YES" : "NO");
-    MMLog("File readable: %s", [[NSFileManager defaultManager] isReadableFileAtPath:standardPath] ? "YES" : "NO");
-
-    // Validate file extension
-    if (![[standardPath pathExtension] isEqualToString:@"cape"]) {
-        MMLog(BOLD RED "Invalid file extension - must be .cape" RESET);
-        return NO;
-    }
-
-    // Check file exists and is readable
-    if (![[NSFileManager defaultManager] isReadableFileAtPath:standardPath]) {
-        MMLog(BOLD RED "File not readable at path" RESET);
-        return NO;
-    }
-
-    MMLog("Loading cape file...");
-    NSDictionary *cape = [NSDictionary dictionaryWithContentsOfFile:standardPath];
-    if (cape) {
-        MMLog("Cape file loaded successfully, applying...");
-        return applyCape(cape);
-    }
-    MMLog(BOLD RED "Could not parse valid cape file" RESET);
-    return NO;
+    return applyCapeAtPathInternal(path, NO, nil);
 }
 
 BOOL applyCapeAtPathReapply(NSString *path) {
-    MMLog("========================================");
-    MMLog("=== applyCapeAtPathReapply ===");
-    MMLog("========================================");
-    MMLog("Input path: %s", path ? path.UTF8String : "(null)");
+    return applyCapeAtPathInternal(path, YES, nil);
+}
 
-    // Validate path
-    if (!path || path.length == 0) {
-        MMLog(BOLD RED "Invalid path" RESET);
-        return NO;
-    }
+BOOL applyCapeAtPathWithProgress(NSString *path, MCApplyProgressBlock progress) {
+    return applyCapeAtPathInternal(path, NO, progress);
+}
 
-    // Resolve symlinks and check for path traversal
-    NSString *realPath = [path stringByResolvingSymlinksInPath];
-    NSString *standardPath = [realPath stringByStandardizingPath];
-
-    MMLog("Real path: %s", realPath.UTF8String);
-    MMLog("Standard path: %s", standardPath.UTF8String);
-    MMLog("File exists: %s", [[NSFileManager defaultManager] fileExistsAtPath:standardPath] ? "YES" : "NO");
-    MMLog("File readable: %s", [[NSFileManager defaultManager] isReadableFileAtPath:standardPath] ? "YES" : "NO");
-
-    // Validate file extension
-    if (![[standardPath pathExtension] isEqualToString:@"cape"]) {
-        MMLog(BOLD RED "Invalid file extension - must be .cape" RESET);
-        return NO;
-    }
-
-    // Check file exists and is readable
-    if (![[NSFileManager defaultManager] isReadableFileAtPath:standardPath]) {
-        MMLog(BOLD RED "File not readable at path" RESET);
-        return NO;
-    }
-
-    MMLog("Loading cape file...");
-    NSDictionary *cape = [NSDictionary dictionaryWithContentsOfFile:standardPath];
-    if (cape) {
-        MMLog("Cape file loaded successfully, applying in reapply mode...");
-        return applyCapeReapply(cape);
-    }
-    MMLog(BOLD RED "Could not parse valid cape file" RESET);
-    return NO;
+BOOL applyCapeAtPathReapplyWithProgress(NSString *path, MCApplyProgressBlock progress) {
+    return applyCapeAtPathInternal(path, YES, progress);
 }

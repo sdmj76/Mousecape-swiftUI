@@ -28,195 +28,262 @@
   </a>
 </p>
 
-A free macOS cursor manager that allows you to easily replace Mac system pointers.
-<br/>
-**Compatible with macOS 27, featuring a fully liquid glass design. Supports one-click conversion from Windows cursor.**
-<br/>
-English | [中文](README_zh.md)
+A free cursor manager for macOS with a Liquid Glass interface and one-click Windows cursor conversion.
+
+[Download](https://github.com/sdmj76/Mousecape-swiftUI/releases/latest) · [Quick start](#quick-start) · [Advanced features](#advanced-features) · [FAQ](#faq) · [Release notes](docs/RELEASE_NOTES.md)
+
+English | [中文](docs/README_zh.md)
 </div>
 
 ---
 
-## Interface Display
+## Screenshots
 
-<div align="center" style="display: flex; gap: 20px; justify-content: center; align-items: flex-start;">
-  <img src="Screenshot/Home_lg.png#gh-light-mode-only" width="48%" style="height: auto;" />
-  <img src="Screenshot/Edit_lg.png#gh-light-mode-only" width="48%" style="height: auto;" />
-  <img src="Screenshot/Home_dk.png#gh-dark-mode-only" width="48%" style="height: auto;" />
-  <img src="Screenshot/Edit_dk.png#gh-dark-mode-only" width="48%" style="height: auto;" />
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Screenshot/Home_en_dk.png">
+    <img src="Screenshot/Home_en_lg.png" alt="Mousecape home screen" width="48%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Screenshot/Edit_en_dk.png">
+    <img src="Screenshot/Edit_en_lg.png" alt="Cursor editor" width="48%">
+  </picture>
 </div>
 
 > The cursor theme "Kiriko" shown in the screenshots is created by [ArakiCC](https://space.bilibili.com/14913641), available in the example files.
 
 ## Features
 
-- Customize Mac system cursors, supporting both static and animated cursors
-- One-click conversion of Windows cursor formats (.cur / .ani), mapping 85% of macOS cursor types
-- Intuitive hotspot editing — drag the hotspot directly in the preview, or fine-tune with sliders and one-click centering
-- Animated/static cursor toggle — switch each theme between animated and static cursors, applied system-wide
-- Quickly preview Windows format pointers and support quick preview for macOS.
-- Left-hand mode: mirror cursors horizontally for left-handed users
-- Multi-language support: English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French
+- **Custom cursors** — Replace system pointers with still images or animations
+- **Windows themes** — Import a whole cursor set or use individual `.cur` and `.ani` files
+- **High-resolution cursors and full animations** — Keep more detail at larger sizes and store up to 512 frames per cursor
+- **Theme switching** — Follow Light and Dark Mode automatically or pick a theme from the menu bar
+- **Visual editing** — Drag the hotspot in the preview and adjust animation speed
+- **MacBook Neo support** — Compatibility mode is on by default to help prevent the system pointer from reappearing
+- **Seven languages** — English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German and French
 
-## Download & Installation
-### System Requirements
+## Download and install
 
-- macOS Sonoma (14) or later
-- Support Architectures: runs on both Intel and Apple Silicon Macs (Universal Binary)
+Mousecape runs on Intel and Apple silicon Macs with **macOS 14 or later**.
 
-Download the latest version from the [Releases](https://github.com/sdmj76/Mousecape-swiftUI/releases) section of this GitHub page.
+[Download the latest release](https://github.com/sdmj76/Mousecape-swiftUI/releases/latest), unzip it, drag Mousecape to Applications and open it. If macOS cannot verify the app, see the [FAQ](#installation-and-startup).
 
-If you encounter any problems, we recommend that you first check the [Troubleshooting](#troubleshooting) section.
+## Quick start
 
-## Example Cursors
+### Apply your first theme
 
-Example cursors are located in the [Example](Example/) directory, including the following:
+1. Download [Kiriko.cape](Example/Kiriko.cape). If GitHub shows a file page, click the download button at the top right.
+2. Double-click the `.cape` file or drag it onto the Mousecape home screen.
+3. Select the imported theme and click **Apply**.
+4. **Turn on Apply at Login in Settings > General** to keep your theme after a restart. Otherwise, you will need to reapply the theme manually after restarting your Mac.
 
-**Kiriko.cape**: Created by [ArakiCC](https://space.bilibili.com/14913641), licensed under CC BY-NC-ND 4.0 (Attribution-NonCommercial-NoDerivs 4.0)
+To switch back, choose **File > Reset System Cursor** in Mousecape.
 
-**Default_macOS 15.cape**: Default cursors extracted from macOS 15 system
-
-**Default_macOS 26.cape**: Default cursors extracted from macOS 26 system
-
-[Windows](Example/Windows/): Windows version that stores sample cursors
-
-## Getting Started
+[ArakiCC](https://space.bilibili.com/14913641) created Kiriko and licensed it under CC BY-NC-ND 4.0 (Attribution-NonCommercial-NoDerivatives). [More examples](Example/) include the default macOS 15 and 26 cursors and [Windows cursors](Example/Windows/).
 
 <details>
-<summary>Set Up Launch at Login</summary>
+<summary>Import a Windows cursor theme</summary>
 
-1. Open the Mousecape app
-2. Go to **Settings > General** and enable **Launch at Login**
+1. Unzip the cursor pack and choose **File > Import from Windows...** in Mousecape.
+2. Select the folder containing the cursors and a valid `.inf` configuration file.
+3. Select the new theme and click **Apply**.
 
-When enabled, Mousecape starts in the background at login and provides a menu bar icon that you can use to:
-- Open the Mousecape app
-- Reset to default system cursor
-
-> **Note:** The Helper always runs in the background for session monitoring. The "Show Menu Bar Tool" toggle only controls the menu bar icon visibility.
-
-</details>
-<br>
-<details>
-<summary>Create Custom Cursor Sets/ Import cursor from Windows format</summary>
-
-- Import cursor from Windows format
-  Mousecape supports one-click conversion of Windows cursor themes:
-
-  1. Extract the downloaded Windows cursor package
-  2. Click the "+" button and select "Import Windows Cursors"
-  3. Select the folder containing the cursor files to import
-
-  If the folder contains an `*.inf` file, Mousecape will automatically parse it to map cursor files to the correct cursor types. Otherwise, it will use filename-based matching.
-
-- Create Custom Cursor Sets
-  1. Click the "+" button to add a new cursor set
-  2. Click the "+" button to add pointers to customize
-  3. Drag and drop image or cursor files into the edit window
-  4. Drag the hotspot in the preview or fine-tune it with sliders, and adjust other parameters
-  5. Save and apply your theme
-
-**Modern / Classic Mode**
-
-Mousecape offers two `display / editing` modes, switchable via Settings > Appearance > Display Mode:
-
-- **Modern Mode**: Displays cursors in 15 Windows cursor groups. Editing one cursor automatically applies changes to all related macOS cursor types in the same group.
-- **Classic Mode**: Edit each of the 52 macOS cursor types individually for full control.
-
-</details>
-<br>
-<details>
-<summary>Import/Export .cape Format Cursors (For sharing)</summary>
-
-- Click the "Import" button, then select the **.cape** format cursor file in the Finder window
-- Or drag and drop **.cape** files directly onto the app window to import
-- Or double-click a **.cape** file in Finder to open it directly in Mousecape
-- Click the "Export" button, then choose where to save the **.cape** cursor file
-
-> **.cape** is Mousecape's proprietary cursor format, containing a complete set of cursors in one file
->
-> **Note:** Cape files saved with v1.1.0+ use HEIF image format and may not be compatible with older versions of Mousecape. Existing cape files will be automatically upgraded to the new format when saved.
-
-</details>
-<br>
-<details>
-<summary>Reset System Cursor</summary>
-
-If you want to revert to the default macOS cursor, you can:
-
-- Click **macOS menu bar > File > Reset System Cursor**
-- Or use the keyboard shortcut **Cmd+R**
-
-</details>
-<br>
-<details>
-<summary>Extract Current Cursor</summary>
-
-If you want to extract the cursors currently in use, you can:
-
-- Click **macOS menu bar > File > Dump Current Cursor**
+If the pack has no `.inf` file, add individual cursors in the [editor](#advanced-features).
 
 </details>
 
-### Supported Image Formats
+## Advanced features
 
-- **Standard image formats**: PNG, JPEG, TIFF, GIF
-- **Windows cursor formats**: .cur (static), .ani (animated)
-
-## Troubleshooting
-
-If you encounter issues, please check the common solutions below first. For more help, please [submit an Issue](https://github.com/sdmj76/Mousecape-swiftUI/issues).
-
-> **Due to macOS system limitations, Mousecape has the following restrictions:**
->
-> *Image Size Limit*
->
-> - Maximum import size: **512×512 pixels** (larger images will be rejected)
-> - All cursor images are automatically scaled to **64×64 pixels** at 1x resolution
-> - If the imported image is larger than 64×64 (up to 512×512), it will be automatically scaled down
-> - If the imported image is smaller than 64×64, it will be scaled up (may result in lower quality)
->
-> *Animation Frame Limit*
->
-> - Maximum **24 frames** per animated cursor
-> - Animated cursors with more than 24 frames will be automatically downsampled
-> - The downsampling preserves animation timing by adjusting frame duration
->
-> *Example:* A 32-frame GIF animation will be downsampled to 24 frames, and the frame duration will be increased to maintain the original animation speed.
-
-<br>
 <details>
-<summary>Custom Cursor Only Applied in Mousecape App / Dock Area</summary>
+<summary>Create and edit a theme</summary>
 
-**Symptoms:** The custom cursor only applied in Mousecape app or Dock area, moving out will revert cursor to system default.
+1. Choose **File > New Cape**, or select an existing theme and click **Edit**.
+2. Click **+** to add a cursor type. Drag a PNG, JPEG, TIFF, GIF, Windows `.cur` or `.ani` file into the preview.
+3. Drag the hotspot to where clicks should land, such as the tip of an arrow. Use the sliders for finer adjustments or center it with one click.
+4. Save the theme, return to the home screen and click **Apply**.
 
-**Cause:** macOS system settings for custom pointer colors can prevent Mousecape from successfully applying cursors globally.
-
-**Solution:** Reset the system pointer color to the default setting:
-
-1. Open **System Settings** > **Accessibility** > **Display**
-2. Find the **Pointer** section
-3. Click the **Reset Color** button
-4. Re-apply your cursor theme in Mousecape
-
-The pointer must use the default color scheme (white outline, black fill) for Mousecape to work properly.
-
-</details>
-<br>
-<details>
-<summary>Cursor Not Apply in Some Other Apps</summary>
-
-**Symptoms:** Cursor does not take effect inside certain app windows, such as Terminal or Excel.
-
-**Cause:** Some apps configure their own custom cursors, which override the system cursor settings.
-
-**Solution:** There is currently no safe workaround. This issue only occurs in certain apps and has limited impact.
+To preview a Windows cursor in Finder, select the file and press Space.
 
 </details>
 <br>
 
-**MacBook Neo specific**
+<details>
+<summary>Choose Modern or Classic mode</summary>
 
-Custom pointers on this model may currently be malfunctioning due to macOS power-saving policies. There are no plans to fix this issue at this time due to a lack of testing devices; we await an official update from Apple. [Related discussions](https://www.reddit.com/r/macbook/comments/1rvde0d/strange_laggy_cursor_issue_with_neo/)
+Go to **Settings > Appearance > Display Mode**.
+
+- **Modern** organizes related cursors into 15 groups. Edit one to update the whole group at once.
+- **Classic** lets you edit 52 macOS cursor types individually. Choose it to change just one pointer.
+
+</details>
+<br>
+
+<details>
+<summary>Control animation and playback speed</summary>
+
+Select an animated cursor in the editor and adjust its speed from **0.5× to 3×**. The preview updates as you move the slider. Turn off animation for the theme to use only the first frame when applied.
+
+Each cursor stores up to **512 frames**. Mousecape samples longer imports evenly down to 512 frames while preserving the loop duration.
+
+Full playback beyond 24 frames currently works on **Apple silicon (ARM) Macs** running **macOS 15 or later** that pass the automatic check. Intel Macs have not been tested. See **Settings > Advanced > High Frame Rate Cursor Support** for your result.
+
+If full playback is unavailable, Mousecape plays a temporary 24-frame copy with the same loop duration. All saved frames remain in the theme.
+
+</details>
+<br>
+
+<details>
+<summary>Use high-resolution cursors and adjust size</summary>
+
+Use the slider under **Settings > General > Cursor Scale** to resize the pointer. Mousecape generates several sizes from the source image. For sharper results at larger sizes, import high-resolution images or original Windows cursor files.
+
+</details>
+<br>
+
+<details>
+<summary>Switch themes with Light and Dark Mode</summary>
+
+In **Settings > General**, turn on **Switch Cape with System Appearance** and pick a theme for each mode. If you choose only one theme, Mousecape uses it in both modes.
+
+Applying a theme manually updates the selection for the current mode. Enable **Apply at Login** so the helper starts after you sign in without opening the main app.
+
+</details>
+<br>
+
+<details>
+<summary>Use the menu bar tool</summary>
+
+Turn on **Show Menu Bar Tool** in **Settings > General**. Click the Mousecape icon to see the current theme. Choose **Switch Cursor** to select another theme or **Reset Cursors** to restore the system pointers.
+
+<img src="Screenshot/MenuBar_en.png" alt="Current theme and cursor switching options in the Mousecape menu" width="212">
+
+</details>
+<br>
+
+<details>
+<summary>Add shadows or switch to left-handed cursors</summary>
+
+Open **Settings > General > Cursor**.
+
+- Turn on **Cursor Shadow** to make static and animated cursors easier to see without changing the original images.
+- Select **Left Hand** to mirror directional cursors such as arrows.
+
+</details>
+<br>
+
+<details>
+<summary>MacBook Neo compatibility mode</summary>
+
+If custom cursors keep reverting to the system pointer, check **Settings > General > Cursor > MacBook Neo Compatibility Mode**. This option is on by default on MacBook Neo.
+
+</details>
+<br>
+
+<details>
+<summary>Export a theme or capture current cursors</summary>
+
+- **Share a saved theme** — Select it and choose **File > Export Cape...** to save the entire set as a single `.cape` file.
+- **Capture the cursors in use** — Choose **File > Dump Current Cursors** or press **⌘R** to add the current system cursors to your library.
+
+</details>
+
+## FAQ
+
+### Installation and startup
+
+<details>
+<summary>What if macOS cannot verify that Mousecape is free of malware?</summary>
+
+Mousecape is not signed with an Apple Developer ID certificate, so macOS may block it on first launch. First confirm that the download came from [this project’s releases](https://github.com/sdmj76/Mousecape-swiftUI/releases) and has not been tampered with.
+
+1. Try opening Mousecape and dismiss the alert.
+2. Open **System Settings > Privacy & Security**. Scroll toward the bottom and find **Open Anyway** next to Mousecape.
+3. Click **Open Anyway**, then **Open** in the confirmation dialog.
+
+If macOS explicitly reports malware or says the app will damage your computer, do not open it. See [Apple’s safety guidance](https://support.apple.com/en-us/102445).
+
+</details>
+<br>
+
+<details>
+<summary>Why did my cursors reset after restarting?</summary>
+
+Turn on **Apply at Login** in **Settings > General** and apply your preferred theme again. The helper will reapply it when you sign in.
+
+</details>
+<br>
+
+<details>
+<summary>Will automatic switching work if I hide the menu bar icon?</summary>
+
+Yes. Turning off **Show Menu Bar Tool** hides the icon and leaves the helper running.
+
+</details>
+
+### Applying themes
+
+<details>
+<summary>Why do custom cursors only appear in Mousecape or the Dock?</summary>
+
+Custom pointer colors can interfere with themes. Go to **System Settings > Accessibility > Display > Pointer**, click **Reset Colors**, then reapply the theme.
+
+</details>
+<br>
+
+<details>
+<summary>Why do some apps still show their own cursors?</summary>
+
+Some apps override the system pointer in parts of their windows. If this happens only in a specific app, check whether it has its own cursor settings.
+
+</details>
+
+### Animation and image quality
+
+<details>
+<summary>Why does an animation look choppy or have only 24 frames?</summary>
+
+Open **Settings > Advanced > High Frame Rate Cursor Support**. If unavailable, click **Recheck**. If supported, check the frame count in the editor.
+
+If an older version saved only 24 frames, reimport the original animation to restore the missing frames. [Full-frame compatibility details](docs/full-frame-animations.md)
+
+</details>
+<br>
+
+<details>
+<summary>Why is my cursor blurry when enlarged?</summary>
+
+Reimport the high-resolution original if the source was small or the theme was made in an older version. Saving the old `.cape` file again cannot recover lost detail.
+
+</details>
+
+### Imports and compatibility
+
+<details>
+<summary>Why can’t I import a whole Windows cursor pack?</summary>
+
+Unzip the pack and select the folder directly containing the valid `.inf` file. If there is no usable configuration file, create a theme and drag each `.cur` or `.ani` file into the preview for its cursor type.
+
+</details>
+<br>
+
+<details>
+<summary>What are the import limits?</summary>
+
+Each frame can be up to **1024 pixels** wide and high. Mousecape stores up to **512 frames** per cursor and samples longer animations evenly to preserve loop duration.
+
+</details>
+<br>
+
+<details>
+<summary>Why can’t an older version open a new theme?</summary>
+
+Older versions may not recognize the image format inside the theme. Update Mousecape and import the `.cape` file again.
+
+</details>
+
+## Feedback & Issues
+
+If you have questions or suggestions, please submit them on [GitHub Issues](https://github.com/sdmj76/Mousecape-swiftUI/issues).
 
 ## Donate
 
@@ -228,19 +295,12 @@ If you like my UI remake, you can support me on [Ko-fi](https://ko-fi.com/sdmj76
 
 - Original project created by [Alex Zielenski](https://github.com/alexzielenski)
 - Demo and example cursor "Kiriko" created by [ArakiCC](https://space.bilibili.com/14913641)
-- UI guidance by [Winter喵](https://space.bilibili.com/15016945)
 - SwiftUI interface redesign and Liquid Glass adaptation by [sdmj76](https://space.bilibili.com/224661756)
-- SwiftUI code programming and localization assisted by [Claude Code](https://claude.ai/code)
-
-## Feedback & Issues
-
-If you have questions or suggestions, please submit them on [GitHub Issues](https://github.com/sdmj76/Mousecape-swiftUI/issues).
+- Opus 4.5 and GPT 6.3 Astra assisted with SwiftUI development and localization
 
 ## A Note from the Author
 
 This is just a tool, and I've polished its UI. But what matters most is your cursor content :)
-
-> *English version translated from Chinese by [Claude Code](https://claude.ai/code)*
 
 ---
 

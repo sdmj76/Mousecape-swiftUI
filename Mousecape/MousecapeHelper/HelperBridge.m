@@ -8,7 +8,7 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 #import "../mousecloak/listen.h"
-#import "../mousecloak/MCLogger.h"
+#import "../mousecloak/apply.h"
 #import "../mousecloak/MCPrefs.h"
 #import "../mousecloak/restore.h"
 #import "../mousecloak/CGSInternal/CGSCursor.h"
@@ -47,9 +47,28 @@ void ResetCursorsToDefault(void) {
     resetAllCursors();
 }
 
-// Simple logging wrapper for Swift (non-variadic)
-void HelperLog(const char* message) {
-    if (message) {
-        MCLoggerWrite("%s\n", message);
+bool ApplyCapeAtPathReapply(const char* path) {
+    if (!path) {
+        return false;
     }
+
+    NSString *capePath = [NSString stringWithUTF8String:path];
+    if (!capePath) {
+        return false;
+    }
+
+    return applyCapeAtPathReapply(capePath);
+}
+
+bool ApplyCapeAtPath(const char* path) {
+    if (!path) {
+        return false;
+    }
+
+    NSString *capePath = [NSString stringWithUTF8String:path];
+    if (!capePath) {
+        return false;
+    }
+
+    return applyCapeAtPath(capePath);
 }

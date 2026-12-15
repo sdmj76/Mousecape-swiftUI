@@ -1,14 +1,7 @@
 name: Build Mousecape
 
 on:
-  # 推送触发
-  push:
-    branches: [main, develop, feature]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-
-  # PR 触发
+  # 只在 PR 触发；push（合并后 / 直接推送）不触发 CI
   pull_request:
     branches: [main, develop, feature]
 
@@ -16,25 +9,38 @@ on:
   workflow_dispatch:
 
 # 并发控制
+# 用 PR 号做 key：同一 PR 的新推送取消上一次 run，避免审批请求堆积
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    runs-on: macos-26
+    name: build (Release)
+    # xcode-27 镜像：macOS 27 + Xcode 27.x（仅 arm64 主机，已 GA）。
+    # 工程不覆盖 ARCHS，仍按 ARCHS_STANDARD 产出 arm64 + x86_64 的 Universal Binary。
+    runs-on: xcode-27
+
+    # 人工闸门：job 启动后挂起，等到 environment 的 required reviewer 点 Approve
+    # 才会继续。PRIVATE_REPO_TOKEN 存放在该 environment 下（环境 secret），
+    # 审批通过前不会被注入，因此未审批的 run 拿不到私有子模块。
+    environment: core-build
+
+    # fork PR 永远拿不到 environment secret，直接跳过，避免挂一个永远等不到的审批
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-    strategy:
-      matrix:
-        configuration: [Release, Debug]
-        
+
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           submodules: recursive
-          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN || github.token }}
 
 
       - name: Cache Xcode DerivedData
@@ -43,30 +49,44 @@ jobs:
           path: |
             ~/Library/Developer/Xcode/DerivedData
             ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-xcode-${{ matrix.configuration }}-${{ hashFiles('**/*.xcodeproj/project.pbxproj') }}
+          # key 里带上镜像代号（xcode-27），避免复用旧 toolchain 产生的 DerivedData
+          key: ${{ runner.os }}-xcode-27-Release-${{ hashFiles('**/*.xcodeproj/project.pbxproj') }}
           restore-keys: |
-            ${{ runner.os }}-xcode-${{ matrix.configuration }}-
-            ${{ runner.os }}-xcode-
+            ${{ runner.os }}-xcode-27-Release-
 
-      - name: Select Xcode 26
+      - name: Select latest Xcode
         run: |
-          # 列出可用的 Xcode 版本
-          ls /Applications/ | grep Xcode
-          # 选择最新的 Xcode 26.x
-          XCODE_PATH=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -1)
-          echo "Selected: $XCODE_PATH"
-          sudo xcode-select -s "$XCODE_PATH"
-          # 移除默认 Xcode.app 符号链接，避免 toolchain 路径冲突
-          if [ -e /Applications/Xcode.app ]; then
-            sudo mv /Applications/Xcode.app /Applications/Xcode_default_backup.app
+          # 列出镜像中已安装的 Xcode（含符号链接别名）
+          ls -d /Applications/Xcode*.app
+          # 按 version.plist 里的 CFBundleShortVersionString 取最高版本，
+          # 不硬编码小版本；跳过 Xcode_27.x.0.app 这类指向真实目录的符号链接。
+          tmp=$(mktemp)
+          for app in /Applications/Xcode*.app; do
+            [ -L "$app" ] && continue
+            ver=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/version.plist" 2>/dev/null) || continue
+            printf '%s %s\n' "$ver" "$app" >> "$tmp"
+          done
+          XCODE_LINE=$(sort -V "$tmp" | tail -1)
+          rm -f "$tmp"
+          if [ -z "$XCODE_LINE" ]; then
+            echo "::error::No Xcode installation found in /Applications"
+            exit 1
           fi
+          XCODE_PATH=$(printf '%s' "$XCODE_LINE" | cut -d' ' -f2-)
+          echo "Selected: $XCODE_LINE"
+          sudo xcode-select -s "$XCODE_PATH"
+          # 让后续步骤（xcodebuild / xcrun）统一使用选中的 toolchain
+          echo "DEVELOPER_DIR=$XCODE_PATH" >> "$GITHUB_ENV"
           xcodebuild -version
 
-      - name: Build Mousecape (${{ matrix.configuration }})
+      - name: Offline cursor registration checks
+        run: sh tools/cursor-interface/run-offline-tests.sh
+
+      - name: Build Mousecape (Release)
         run: |
           xcodebuild -project Mousecape/Mousecape.xcodeproj \
             -scheme Mousecape \
-            -configuration ${{ matrix.configuration }} \
+            -configuration Release \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=YES \
@@ -75,21 +95,14 @@ jobs:
       - name: Prepare artifact
         run: |
           # 查找构建产物
-          BUILD_DIR=$(find ~/Library/Developer/Xcode/DerivedData -name "Mousecape.app" -type d | head -1)
+          BUILD_DIR=$(find ~/Library/Developer/Xcode/DerivedData -path "*/Build/Products/Release/Mousecape.app" -type d | head -1)
           if [ -n "$BUILD_DIR" ]; then
             echo "Found app at: $BUILD_DIR"
             mkdir -p /tmp/artifact
 
-            # 根据配置决定文件名后缀
-            if [ "${{ matrix.configuration }}" == "Debug" ]; then
-              FILENAME="Mousecape_debug.app.zip"
-            else
-              FILENAME="Mousecape.app.zip"
-            fi
-
             # 使用 ditto 创建 zip 保持 .app 结构
-            ditto -c -k --keepParent "$BUILD_DIR" "/tmp/artifact/${FILENAME}"
-            echo "Created zip: /tmp/artifact/${FILENAME}"
+            ditto -c -k --keepParent "$BUILD_DIR" "/tmp/artifact/Mousecape.app.zip"
+            echo "Created zip: /tmp/artifact/Mousecape.app.zip"
             ls -lh /tmp/artifact/
           else
             echo "Error: Mousecape.app not found"
@@ -100,6 +113,6 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v5
         with:
-          name: Mousecape-${{ matrix.configuration }}-${{ github.sha }}
-          path: /tmp/artifact/*.zip
+          name: Mousecape-Release-${{ github.sha }}
+          path: /tmp/artifact/Mousecape.app.zip
           retention-days: 7

@@ -273,11 +273,6 @@ extension MousecloakCLI {
 // MARK: - Helper Functions
 
 private func printHeader(suppressCopyright: Bool) {
-    #if DEBUG
-    MCLoggerInit()
-    MCLoggerWrite("=== mousecloak CLI Started ===")
-    #endif
-
     if !suppressCopyright {
         print("\u{001B}[1m\u{001B}[37mmousecloak v2.0\u{001B}[0m")
     }
@@ -298,4 +293,5 @@ private func printSuccess(_ message: String) {
 }
 
 // Entry point
+MCLoggerEnableConsole()
 MousecloakCLI.main()
