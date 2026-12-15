@@ -1,3 +1,5 @@
+[返回中文 README](README_zh.md) · [English](RELEASE_NOTES.md) | 中文
+
 ### v1.3.0 - 完整动画与智能主题切换
 
 **新功能：**

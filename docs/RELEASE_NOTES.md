@@ -1,3 +1,5 @@
+[Back to README](../README.md) · English | [中文](RELEASE_NOTES_zh.md)
+
 ### v1.3.0 - Full-Frame Animations and Automatic Theme Switching
 
 **What's New**
