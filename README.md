@@ -74,7 +74,7 @@ Mousecape runs on Intel and Apple silicon Macs with **macOS 14 or later**.
 
 1. Download [Kiriko.cape](Example/Kiriko.cape). If GitHub shows a file page, click the download button at the top right.
 2. Double-click the `.cape` file or drag it onto the Mousecape home screen.
-3. Select the imported theme and click **Apply**.
+3. Select the imported theme and click the checkmark (**Apply**) at the top right.
 4. **Turn on Apply at Login in Settings > General** to keep your theme after a restart. Otherwise, you will need to reapply the theme manually after restarting your Mac.
 
 To switch back, choose **File > Reset System Cursor** in Mousecape.
@@ -98,9 +98,10 @@ If the pack has no `.inf` file, add individual cursors in the [editor](#advanced
 <summary>Create and edit a theme</summary>
 
 1. Choose **File > New Cape**, or select an existing theme and click **Edit**.
-2. Click **+** to add a cursor type. Drag a PNG, JPEG, TIFF, GIF, Windows `.cur` or `.ani` file into the preview.
-3. Drag the hotspot to where clicks should land, such as the tip of an arrow. Use the sliders for finer adjustments or center it with one click.
-4. Save the theme, return to the home screen and click **Apply**.
+2. In the default **Modern** mode, select a group in the sidebar. In **Classic** mode, select a cursor or click **+** to add a type.
+3. Click the preview or drag a PNG, JPEG, TIFF, GIF, Windows `.cur` or `.ani` file onto it.
+4. Drag the hotspot to where clicks should land, such as the tip of an arrow. Use the sliders for finer adjustments or center it with one click.
+5. Press **⌘S** to save, return to **Home** and click **Apply**.
 
 To preview a Windows cursor in Finder, select the file and press Space.
 
