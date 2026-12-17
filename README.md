@@ -84,8 +84,8 @@ To switch back, choose **File > Reset System Cursor** in Mousecape.
 <details>
 <summary>Import a Windows cursor theme</summary>
 
-1. Unzip the cursor pack and choose **File > Import from Windows...** in Mousecape.
-2. Select the folder containing the cursors and a valid `.inf` configuration file.
+1. Unzip the cursor pack and find the folder that directly contains a valid `.inf` configuration file and the cursors.
+2. Drag that folder onto the Mousecape home screen, or select it using **File > Import from Windows...**.
 3. Select the new theme and click **Apply**.
 
 If the pack has no `.inf` file, add individual cursors in the [editor](#advanced-features).

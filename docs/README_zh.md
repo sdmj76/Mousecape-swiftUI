@@ -84,8 +84,8 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 <details>
 <summary>导入 Windows 光标主题</summary>
 
-1. 解压下载的光标包，在 Mousecape 中选择 **文件 > 从 Windows 导入...**。
-2. 选择包含光标文件和有效 `.inf` 配置文件的文件夹。
+1. 解压下载的光标包，找到直接包含有效 `.inf` 配置文件和光标文件的文件夹。
+2. 将该文件夹拖入 Mousecape 主页，或通过 **文件 > 从 Windows 导入...** 选择该文件夹。
 3. 选中新主题，点击 **应用**。
 
 没有 `.inf` 文件时，可以在[编辑器](#进阶功能)中逐个添加光标。
