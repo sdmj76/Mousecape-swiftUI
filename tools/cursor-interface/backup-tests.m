@@ -3,6 +3,7 @@
 #import "backup.h"
 #import "restore.h"
 #import "apply.h"
+#import "MCPrefs.h"
 #import "listen.h"
 #import "AdaptiveCursorIPC/AdaptiveCursorIPC.h"
 #import <assert.h>
@@ -15,6 +16,8 @@ const NSString *MCCursorDictionaryPointsHighKey = @"height";
 const NSString *MCCursorDictionaryHotSpotXKey = @"x";
 const NSString *MCCursorDictionaryHotSpotYKey = @"y";
 const NSString *MCCursorDictionaryRepresentationsKey = @"images";
+NSString *MCPreferencesCursorScaleKey = @"scale";
+NSString *MCPreferencesAppliedCursorKey = @"applied";
 
 static NSMutableDictionary *registry;
 static NSURL *directory;
@@ -23,10 +26,52 @@ static BOOL fallback, failWrite, changeInterval;
 static NSString *const arrow = @"com.apple.coregraphics.Arrow";
 static NSString *const waitCursor = @"com.apple.coregraphics.Wait";
 
+static BOOL hidden, failHide, failUnregister;
+static int hides, shows, coreUpdates;
+static float scale = 2.0f;
+static NSNumber *scalePref;
+
 BOOL MCLoggerShouldLog(void) { return NO; }
 void MCLoggerWrite(const char *format, ...) {}
 NSURL *MCSessionBackupDirectory(void) { return directory; }
 CGSConnectionID CGSMainConnectionID(void) { return 0; }
+CGError CGSHideCursor(CGSConnectionID cid) {
+    assert(!hidden);
+    hides++;
+    hidden = !failHide;
+    return hidden ? kCGErrorSuccess : kCGErrorFailure;
+}
+CGError CGSShowCursor(CGSConnectionID cid) {
+    assert(hidden && scale == 2.0f && [scalePref isEqual:@1.5]);
+    shows++;
+    hidden = NO;
+    return kCGErrorSuccess;
+}
+CGError CGSGetCursorScale(CGSConnectionID cid, float *value) {
+    *value = scale;
+    return kCGErrorSuccess;
+}
+CGError CGSSetCursorScale(CGSConnectionID cid, float value) {
+    assert(hidden || failHide);
+    scale = value;
+    return kCGErrorSuccess;
+}
+id MCDefault(NSString *key) {
+    return [key isEqual:MCPreferencesCursorScaleKey] ? scalePref : nil;
+}
+void MCSetDefaultFor(id value, NSString *key, NSString *user, NSString *host) {
+    assert(hidden || failHide);
+    if ([key isEqual:MCPreferencesCursorScaleKey]) scalePref = value;
+}
+CGError CoreCursorUnregisterAll(CGSConnectionID cid) {
+    assert((hidden || failHide) && scale == 1.0f);
+    return failUnregister ? kCGErrorFailure : kCGErrorSuccess;
+}
+CGError CoreCursorSet(CGSConnectionID cid, CGSCursorID cursorID) {
+    assert(hidden || failHide);
+    coreUpdates++;
+    return kCGErrorSuccess;
+}
 CGError MCIsCursorRegistered(CGSConnectionID cid, char *name, bool *registered) {
     *registered = registry[@(name)] != nil;
     return kCGErrorSuccess;
@@ -81,10 +126,39 @@ static NSDictionary *sample(NSUInteger frames) {
              @"x": @0, @"y": @0, @"images": @[sheetForScale(frames, 2), sheetForScale(frames, 4)]};
 }
 
+static void testResetVisibility(void) {
+    NSString *savedArrow = backupStringForIdentifier(arrow);
+    registry = [@{savedArrow: sample(1), arrow: sample(2)} mutableCopy];
+    scalePref = @1.5;
+    resetAllCursors();
+    assert(!hidden && hides == 1 && shows == 1 && coreUpdates > 0);
+    assert(!MCBackupExists(savedArrow) && [registry[arrow][@"frames"] integerValue] == 1);
+
+    // During a fresh apply the outer caller keeps the cursor hidden until registration ends.
+    hidden = YES;
+    MCResetAllCursorsWhileHidden();
+    assert(hidden && hides == 1 && shows == 1);
+    hidden = NO;
+
+    failUnregister = YES;
+    resetAllCursors();
+    assert(!hidden && hides == 2 && shows == 2);
+    failUnregister = NO;
+
+    failHide = YES;
+    coreUpdates = 0;
+    resetAllCursors();
+    assert(!hidden && hides == 3 && shows == 2 && coreUpdates > 0);
+    assert(scale == 2.0f && [scalePref isEqual:@1.5]);
+    failHide = NO;
+    puts("PASS: standalone and nested resets, including unregister and hide failures");
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         assert(argc == 2);
         directory = [NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
+        testResetVisibility();
         NSString *savedArrow = backupStringForIdentifier(arrow);
         NSString *savedWait = backupStringForIdentifier(waitCursor);
         registry = [@{savedArrow: sample(1), arrow: sample(2), waitCursor: sample(24)} mutableCopy];

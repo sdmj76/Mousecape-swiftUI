@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSString *restoreStringForIdentifier(NSString *identifier);
 extern void restoreCursorForIdentifier(NSString *ident);
 extern void resetAllCursors(void);
+// Fresh apply owns cursor visibility through reset, backup and re-registration.
+extern void MCResetAllCursorsWhileHidden(void);
 
 NS_ASSUME_NONNULL_END
 

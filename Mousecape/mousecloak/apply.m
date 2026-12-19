@@ -539,7 +539,8 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
     @autoreleasepool {
         // Hide the pointer while (re)registering cursors so the user never sees
         // the intermediate flicker between reset/unregister and re-registration.
-        CGSHideCursor(CGSMainConnectionID());
+        CGSConnectionID cid = CGSMainConnectionID();
+        BOOL hidden = CGSHideCursor(cid) == kCGErrorSuccess;
         @try {
         NSDictionary *cursors = dictionary[MCCursorDictionaryCursorsKey];
         NSString *name = dictionary[MCCursorDictionaryCapeNameKey];
@@ -563,7 +564,7 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
 
         if (!isReapply) {
             MMLog("--- Calling resetAllCursors ---");
-            resetAllCursors();
+            MCResetAllCursorsWhileHidden();
             MMLog("--- Calling backupAllCursors ---");
             if (!backupAllCursors()) {
                 MMLog("Aborting fresh apply because a cursor could not be backed up");
@@ -646,7 +647,7 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
 
         return YES;
         } @finally {
-            CGSShowCursor(CGSMainConnectionID());
+            if (hidden) CGSShowCursor(cid);
         }
     }
 }
