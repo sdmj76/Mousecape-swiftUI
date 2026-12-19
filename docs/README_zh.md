@@ -70,25 +70,27 @@
 
 ## 快速开始
 
+[在哔哩哔哩观看 Mousecape 视频教程](https://bilibili.com/video/BV14wUEzeEcZ/)
+
 ### 应用第一个光标主题
 
-1. 下载示例主题 [Kiriko.cape](../Example/Kiriko.cape)。如果打开的是 GitHub 文件页，点击右上角的下载按钮。
-2. 双击 `.cape` 文件，或将它拖到 Mousecape 主页面。
+1. 从 [Kiriko.cape](../Example/Kiriko.cape)、[Splatoon3.cape](../Example/Splatoon3.cape) 和 [SideOrder.cape](../Example/SideOrder.cape) 中任选一个主题下载。如果打开的是 GitHub 文件页，点击右上角的下载按钮。
+2. 双击 `.cape` 文件，或将它拖到 Mousecape 主页。
 3. 选中导入的主题，点击右上角的对勾（**应用**）。
 4. **务必在「设置 > 通用」中开启「开机自动应用」**。否则，重启 Mac 后需要手动重新应用主题。
 
 想换回系统光标？在 Mousecape 的菜单栏选择 **文件 > 恢复系统默认光标**。
 
-Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-NC-ND 4.0（署名-非商业性使用-禁止演绎）许可。[更多示例](../Example/) 包括 macOS 15、26 默认光标和 [Windows 光标](../Example/Windows/)。
+Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-NC-ND 4.0（署名-非商业性使用-禁止演绎）许可。Splatoon 3 和 Side Order 的光标由 [Padotagi](https://blog.naver.com/padotagi_blog) 制作。
 
 <details>
 <summary>导入 Windows 光标主题</summary>
 
-1. 解压下载的光标包，找到直接包含有效 `.inf` 配置文件和光标文件的文件夹。
-2. 将该文件夹拖入 Mousecape 主页，或通过 **文件 > 从 Windows 导入...** 选择该文件夹。
+1. 解压 [Windows 光标包](../Example/Windows/)，找到直接包含有效 `.inf` 配置文件和光标文件的文件夹。
+2. 将一个或多个文件夹拖到 **主页**，可以同时拖入 `.cape` 文件。也可以通过 **文件 > 从 Windows 导入...**（⇧⌘I）选择单个文件夹。
 3. 选中新主题，点击 **应用**。
 
-没有 `.inf` 文件时，可以在[编辑器](#进阶功能)中逐个添加光标。
+有些光标包（如 [Splatoon 3 和 Side Order 的 Windows 压缩包](../Example/Windows/Splatoon%203%20and%20Side%20Order.zip)）不含 `.inf` 文件，可以在[编辑器](#进阶功能)中逐个添加 `.cur` 或 `.ani` 文件。要直接导入这两套主题，请使用上方的 `.cape` 文件。
 
 </details>
 
@@ -101,7 +103,7 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 2. 默认的 **现代** 模式下，直接在侧边栏选择光标分组。**传统** 模式下，选择已有光标，或点击 **+** 添加光标类型。
 3. 点击预览区选择文件，或将文件拖入预览区。支持 PNG、JPEG、TIFF、GIF，以及 Windows 的 `.cur` 和 `.ani` 文件。
 4. 在预览中拖动热点，指定点击实际生效的位置。例如，箭头光标的热点通常放在箭头尖端。也可以用滑块微调或一键居中。
-5. 按 **⌘S** 保存，回到 **主页** 点击 **应用**。
+5. 按 **⌘S** 保存后可以继续编辑。编辑完成后，回到 **主页** 点击 **应用**。
 
 在访达中选中 Windows 光标文件并按空格键，可以先快速查看。
 
@@ -115,6 +117,8 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 
 - **现代** 将相似的光标分成 15 组。编辑一个光标，同组的其他光标会一起更新，适合快速制作整套主题。
 - **传统** 可分别编辑 52 种 macOS 光标，适合只更改某一种指针。
+
+**主页** 预览区下方的数字在 **现代** 模式下表示分组数，在 **传统** 模式下表示单个光标的数量。
 
 </details>
 <br>
@@ -298,6 +302,7 @@ Mousecape 未使用 Apple 开发者 ID 证书签名，macOS 可能会阻止首�
 
 - 原始项目由 [Alex Zielenski](https://github.com/alexzielenski) 创建
 - 演示以及示例光标 "Kiriko" 由 [ArakiCC](https://space.bilibili.com/14913641) 制作
+- Splatoon 3 和 Side Order 示例光标由 [Padotagi](https://blog.naver.com/padotagi_blog) 制作
 - SwiftUI 界面重构及液态玻璃适配由 [sdmj76](https://space.bilibili.com/224661756) 完成
 - Opus 4.5 和 GPT 6.3 Astra 协助完成了 SwiftUI 开发与本地化工作
 

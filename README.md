@@ -70,25 +70,27 @@ Mousecape runs on Intel and Apple silicon Macs with **macOS 14 or later**.
 
 ## Quick start
 
+[Watch the Mousecape video tutorial on Bilibili](https://bilibili.com/video/BV14wUEzeEcZ/)
+
 ### Apply your first theme
 
-1. Download [Kiriko.cape](Example/Kiriko.cape). If GitHub shows a file page, click the download button at the top right.
+1. Download [Kiriko.cape](Example/Kiriko.cape), [Splatoon3.cape](Example/Splatoon3.cape) or [SideOrder.cape](Example/SideOrder.cape). If GitHub shows a file page, click the download button at the top right.
 2. Double-click the `.cape` file or drag it onto the Mousecape home screen.
 3. Select the imported theme and click the checkmark (**Apply**) at the top right.
 4. **Turn on Apply at Login in Settings > General** to keep your theme after a restart. Otherwise, you will need to reapply the theme manually after restarting your Mac.
 
 To switch back, choose **File > Reset System Cursor** in Mousecape.
 
-[ArakiCC](https://space.bilibili.com/14913641) created Kiriko and licensed it under CC BY-NC-ND 4.0 (Attribution-NonCommercial-NoDerivatives). [More examples](Example/) include the default macOS 15 and 26 cursors and [Windows cursors](Example/Windows/).
+[ArakiCC](https://space.bilibili.com/14913641) created Kiriko and licensed it under CC BY-NC-ND 4.0 (Attribution-NonCommercial-NoDerivatives). [Padotagi](https://blog.naver.com/padotagi_blog) created the Splatoon 3 and Side Order cursors.
 
 <details>
 <summary>Import a Windows cursor theme</summary>
 
-1. Unzip the cursor pack and find the folder that directly contains a valid `.inf` configuration file and the cursors.
-2. Drag that folder onto the Mousecape home screen, or select it using **File > Import from Windows...**.
+1. Unzip a [Windows cursor pack](Example/Windows/) and find the folder that directly contains a valid `.inf` configuration file and the cursors.
+2. Drag one or more folders onto **Home** along with any `.cape` files you want to import. You can also select a single folder with **File > Import from Windows...** (⇧⌘I).
 3. Select the new theme and click **Apply**.
 
-If the pack has no `.inf` file, add individual cursors in the [editor](#advanced-features).
+Packs such as the [Splatoon 3 and Side Order ZIP](Example/Windows/Splatoon%203%20and%20Side%20Order.zip) have no `.inf` file. Use the `.cape` files above for the full themes, or add individual `.cur` and `.ani` files in the [editor](#advanced-features).
 
 </details>
 
@@ -101,7 +103,7 @@ If the pack has no `.inf` file, add individual cursors in the [editor](#advanced
 2. In the default **Modern** mode, select a group in the sidebar. In **Classic** mode, select a cursor or click **+** to add a type.
 3. Click the preview or drag a PNG, JPEG, TIFF, GIF, Windows `.cur` or `.ani` file onto it.
 4. Drag the hotspot to where clicks should land, such as the tip of an arrow. Use the sliders for finer adjustments or center it with one click.
-5. Press **⌘S** to save, return to **Home** and click **Apply**.
+5. Press **⌘S** to save without leaving the editor. When you're ready, return to **Home** and click **Apply**.
 
 To preview a Windows cursor in Finder, select the file and press Space.
 
@@ -115,6 +117,8 @@ Go to **Settings > Appearance > Display Mode**.
 
 - **Modern** organizes related cursors into 15 groups. Edit one to update the whole group at once.
 - **Classic** lets you edit 52 macOS cursor types individually. Choose it to change just one pointer.
+
+The count below the preview on **Home** shows groups in **Modern** mode and individual cursors in **Classic** mode.
 
 </details>
 <br>
@@ -296,6 +300,7 @@ If you like my UI remake, you can support me on [Ko-fi](https://ko-fi.com/sdmj76
 
 - Original project created by [Alex Zielenski](https://github.com/alexzielenski)
 - Demo and example cursor "Kiriko" created by [ArakiCC](https://space.bilibili.com/14913641)
+- Splatoon 3 and Side Order cursors created by [Padotagi](https://blog.naver.com/padotagi_blog)
 - SwiftUI interface redesign and Liquid Glass adaptation by [sdmj76](https://space.bilibili.com/224661756)
 - Opus 4.5 and GPT 6.3 Astra assisted with SwiftUI development and localization
 
