@@ -1,5 +1,24 @@
 [Back to README](../README.md) · English | [中文](RELEASE_NOTES_zh.md)
 
+### v1.3.1 - Drag-and-Drop Windows Imports and Smoother Navigation
+
+**What's New**
+
+- **Drag and drop Windows cursor themes** — Unzip a cursor pack and drag the folder containing a valid `.inf` file and its cursors onto **Home**. You can drop multiple folders and `.cape` files together.
+
+**Improvements**
+
+- Switching between **Home**, **Edit** and **Settings** is smoother, and each page keeps its scroll position.
+- Themes now save in the background with a **Saving...** indicator.
+
+**Bug Fixes**
+
+- Opening `.cape` files in Finder now brings up the main window even when Mousecape isn’t running or the window is minimized.
+- Fixed hotspot positioning and centering for non-square cursors by using each cursor’s actual width and height.
+- Reduced pointer flicker when restoring the default macOS cursors.
+
+---
+
 ### v1.3.0 - Full-Frame Animations and Automatic Theme Switching
 
 **What's New**
@@ -339,14 +358,12 @@ The transparent window toggle feature has been removed to simplify the codebase.
 
 ### Known Limitations
 
-Due to macOS system limitations, Mousecape has the following restrictions:
-
-- **Image Size:** Maximum import size is 1024×1024 pixels. Images are scaled to 1x/2x/5x/10x (32/64/160/320 pixels) by source resolution (≤64px → 1x/2x, ≤160px → 1x/2x/5x, >160px → 1x/2x/5x/10x).
-- **Animation Frames:** Maximum 24 frames per animated cursor. Animations with more frames are automatically downsampled.
+- **Image size** — Each imported frame can be up to 1024 pixels wide and high. Mousecape generates 1× and 2× images (32 and 64 px), adds 5× (160 px) when the longest side exceeds 64 px, and adds 10× (320 px) when it exceeds 160 px.
+- **Animation length** — Mousecape stores up to 512 frames per cursor. Longer imports are sampled evenly to preserve the loop duration.
+- **Playback** — If [full-frame playback](full-frame-animations.md) is unavailable, Mousecape uses a temporary 24-frame copy for animations over 24 frames. The loop duration and all frames saved in the theme are preserved.
 
 ---
 
 ### Version Selection Guide
 
-The Debug version has no functional differences from the regular version, it only includes logging for error tracking.
-For normal use, download the regular version.
+Download the [latest release](https://github.com/sdmj76/Mousecape-swiftUI/releases/latest). To collect troubleshooting logs, turn on **Settings > Advanced > Debug Mode**.

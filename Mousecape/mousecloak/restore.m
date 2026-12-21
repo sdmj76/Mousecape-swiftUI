@@ -6,6 +6,7 @@
 //  Copyright (c) 2014 Alex Zielenski. All rights reserved.
 //
 
+#import "restore.h"
 #import "backup.h"
 #import "apply.h"
 #import "MCPrefs.h"
@@ -84,6 +85,16 @@ void restoreCursorForIdentifier(NSString *ident) {
 }
 
 void resetAllCursors(void) {
+    CGSConnectionID cid = CGSMainConnectionID();
+    BOOL hidden = CGSHideCursor(cid) == kCGErrorSuccess;
+    @try {
+        MCResetAllCursorsWhileHidden();
+    } @finally {
+        if (hidden) CGSShowCursor(cid);
+    }
+}
+
+void MCResetAllCursorsWhileHidden(void) {
     MMLog("=== resetAllCursors ===");
 
     // Save current scale settings
