@@ -2,7 +2,7 @@
 // checks code structure and live readback, never an OS build/version whitelist.
 // 25G241 registration/readback confirmed by target logs; 26B131 remains beta
 // pending target-machine registration/readback (captured code verified).
-// macOS 15 uses the legacy Images family; 24H241 is its reference capture.
+// macOS 14 and 15 use different layouts of the legacy Images entry.
 #pragma once
 #include <CommonCrypto/CommonDigest.h>
 #include <stdbool.h>
@@ -29,6 +29,11 @@ static const NativeCursorLayout legacyImagesLayout = {
     "ce15570c73d035edaa673b21016c5722b84e0d976feb741aa68655313e7572aa",
     "35d591e7523372e34b1cba3d27101970d76fc68ec3380eed74d6ce0c02b26a85",
     "3c41feb0abda936ad8d282082c66eb00c12f53271656026561137bf7f3d7106b"
+};
+static const NativeCursorLayout sonomaImagesLayout = {
+    "19c7c2acb9a57ca390c82376622eb73129733f510af2bc6b53bccff860cf9093",
+    "aa19cae007b460531b099b252c4f93d16ae33799b77228e7855942d17c502dc5",
+    "5efa03bde0f267cf5c70544a53fe4c537fc34ef2e61beaf182c4b2a19d5d14bf"
 };
 
 typedef struct {
@@ -67,6 +72,11 @@ static const NativeCursorProfile nativeCursorProfiles[] = {
      264, "2dfe46aaea3aef0523d52dd49cb709753e8b601f820723cb96877caf6c29c1b7",
      696, "488b7d0ba411b852eda2f3526e1135223b723b8a93ef85c76b47012b5e965434", &legacyImagesLayout,
      "SLSRegisterCursorWithImages", 0x84, 0xd1006488},
+    {"23J520", 800, 0x2c4, 0x300, 0x54fffca3,
+     "0f1e05cc7ed4090cb478706a5575e97e095a9034f6c8da0a093fa9dfbe17d632",
+     236, "ceedb7839a698f5e7c2ff5c67628f25333e5c317136c955c3c636e0dcc0659c5",
+     696, "4e652fbc057ec6e769c766766e5e3ac48a50f8b39696339ab4976fb9d0d395d5", &sonomaImagesLayout,
+     "SLSRegisterCursorWithImages", 0xd4, 0xd1006488},
 };
 
 // Reference-fixture lookup for offline tests; not used by runtime selection.

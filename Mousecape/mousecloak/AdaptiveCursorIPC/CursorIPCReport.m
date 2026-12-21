@@ -229,6 +229,10 @@ static int capture(NSString *out, void *sky, void *cg) {
             [call[@"address"] isEqual:byName[name][@"address"]]) sites[name] = call[@"siteOffset"];
     }
     NSString *layout = @"unrecognized";
+    if ([entryFunction[@"nearestSymbol"] isEqual:@"SLSRegisterCursorWithImages"] &&
+        [entryFunction[@"byteCount"] isEqual:@800] && [portFunction[@"byteCount"] isEqual:@236] &&
+        [ipcFunction[@"byteCount"] isEqual:@696] && [sites[@"CGSGetConnectionPortById"] isEqual:@"0x2c4"] &&
+        [sites[@"_CGSRegisterCursorImages"] isEqual:@"0x300"]) layout = @"23J520";
     if ([entryFunction[@"byteCount"] isEqual:@804] && [portFunction[@"byteCount"] isEqual:@264] &&
         [ipcFunction[@"byteCount"] isEqual:@696] && [sites[@"CGSGetConnectionPortById"] isEqual:@"0x2c8"] &&
         [sites[@"_CGSRegisterCursorImages"] isEqual:@"0x304"]) layout = @"24H241";
