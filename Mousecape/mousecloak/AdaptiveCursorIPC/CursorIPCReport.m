@@ -1,4 +1,5 @@
 #import "CursorIPCReport.h"
+#import "../NativeCursorProfiles.h"
 #import <Foundation/Foundation.h>
 #import <CommonCrypto/CommonDigest.h>
 #include <dlfcn.h>
@@ -18,6 +19,18 @@ static NSData *readMemory(uint64_t address, size_t length) {
         (mach_vm_address_t)data.mutableBytes, &actual);
     return kr == KERN_SUCCESS && actual == length ? data : nil;
 }
+// This check describes a candidate call layout only. Use the same trailing
+// alignment rule as the bridge without loading or invoking a registration API.
+static BOOL spanMatches(NSDictionary *function, const NativeCursorProfile *p, size_t expected) {
+    NSString *address = function[@"address"];
+    size_t extent = [function[@"byteCount"] unsignedIntegerValue];
+    if (!address || extent < expected || extent - expected > 12) return NO;
+    uint64_t start = strtoull(address.UTF8String, NULL, 0);
+    if (!start || start > UINT64_MAX - extent) return NO;
+    NSData *tail = extent > expected ? readMemory(start + expected, extent - expected) : nil;
+    return NativeCursorExtentMatches(p, start, expected, extent, tail.bytes, tail.length);
+}
+
 static NSString *hex(uint64_t n) { return [NSString stringWithFormat:@"0x%llx", (unsigned long long)n]; }
 static NSString *sysString(const char *key) {
     char b[512] = {0}; size_t n = sizeof(b);
@@ -229,16 +242,19 @@ static int capture(NSString *out, void *sky, void *cg) {
             [call[@"address"] isEqual:byName[name][@"address"]]) sites[name] = call[@"siteOffset"];
     }
     NSString *layout = @"unrecognized";
-    if ([entryFunction[@"byteCount"] isEqual:@804] && [portFunction[@"byteCount"] isEqual:@264] &&
-        [ipcFunction[@"byteCount"] isEqual:@696] && [sites[@"CGSGetConnectionPortById"] isEqual:@"0x2c8"] &&
-        [sites[@"_CGSRegisterCursorImages"] isEqual:@"0x304"]) layout = @"24H241";
-    if ([sites[@"CGSGetConnectionPortById"] isEqual:@"0x120"] &&
-        [ipcFunction[@"byteCount"] isEqual:@704]) {
-        if ([entryFunction[@"byteCount"] isEqual:@1136] && [portFunction[@"byteCount"] isEqual:@264] &&
-            [sites[@"_CGSRegisterCursorImages"] isEqual:@"0x450"]) layout = @"25G241";
-        if ([entryFunction[@"byteCount"] isEqual:@1160] && [portFunction[@"byteCount"] isEqual:@196] &&
-            [sites[@"_CGSRegisterCursorImages"] isEqual:@"0x468"]) layout = @"26B131/26C5035r";
+    NSMutableArray<NSString *> *references = [NSMutableArray new];
+    for (size_t i = 0; i < sizeof nativeCursorProfiles / sizeof nativeCursorProfiles[0]; ++i) {
+        const NativeCursorProfile *p = &nativeCursorProfiles[i];
+        if ([entryFunction[@"nearestSymbol"] isEqual:@(p->entryName)] &&
+            [sites[@"CGSGetConnectionPortById"] isEqual:hex(p->connectionOffset)] &&
+            [sites[@"_CGSRegisterCursorImages"] isEqual:hex(p->ipcOffset)] &&
+            spanMatches(entryFunction, p, p->entryLength) &&
+            spanMatches(portFunction, p, p->connectionLength) &&
+            spanMatches(ipcFunction, p, p->ipcLength)) {
+            [references addObject:@(p->referenceBuild)];
+        }
     }
+    if (references.count) layout = [[references sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@"/"];
     NSDictionary *report=@{@"schema":@2,@"referenceCallLayout":layout,@"mode":@"read-only static analysis of locally loaded images; no cursor registration",
         @"osVersion":sysString("kern.osproductversion"),@"build":sysString("kern.osversion"),@"architecture":@"arm64",
         @"skyLightUUID":uuid,@"skyLightBase":hex(skyBase),@"anchorSymbol":anchorSymbol ?: @"unknown",

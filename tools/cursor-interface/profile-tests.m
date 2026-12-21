@@ -17,7 +17,7 @@ int main(int argc, const char **argv) { @autoreleasepool {
     require(!NativeCursorReferenceProfileForBuild("25G242"), @"unlisted build has no reference fixture");
     require(!NativeCursorReferenceProfileForBuild("26B132"), @"adjacent build has no reference fixture");
     require(!NativeCursorReferenceProfileForBuild(NULL), @"missing reference name rejected");
-    for (NSString *build in @[@"26C5035r", @"25G241", @"26B131", @"24H241"]) {
+    for (NSString *build in @[@"26C5035r", @"25G241", @"26B131", @"24H241", @"23J520"]) {
         const NativeCursorProfile *p = NativeCursorReferenceProfileForBuild(build.UTF8String);
         require(p != NULL, @"known profile missing");
         NSArray *tags = @[@"entry", @"port", @"ipc"];
@@ -44,10 +44,45 @@ int main(int argc, const char **argv) { @autoreleasepool {
             }
             require(!NativeCursorCodeMatches(words, relocated.length, hashes[i]), @"relocation fixture unchanged");
             require(NativeCursorLayoutDigestMatches(relocated.bytes, relocated.length, layouts[i]), @"address-only change rejected");
+            if (!strcmp(p->entryName, "SLSRegisterCursorWithImages")) {
+                // Simulate a different image layout for every legacy function.
+                uint32_t pad[] = {0xd503201f, 0xd503201f};
+                size_t n = data.length;
+                uint64_t start = 0x10000 - n - sizeof pad;
+                [relocated appendBytes:pad length:sizeof pad];
+                const uint8_t *body = relocated.bytes;
+                require(NativeCursorExtentMatches(p, start, n, relocated.length, body+n, sizeof pad) &&
+                        NativeCursorLayoutDigestMatches(body, n, layouts[i]), @"relocated legacy body with padding");
+                if (i == 0) {
+                    bool exact = false;
+                    require(NativeCursorCompareEntry(p->entryName, start, data.bytes, n, true, &exact) == p && exact,
+                            @"wrong exact legacy reference");
+                    require(NativeCursorCompareEntry(p->entryName, start, body, relocated.length, true, &exact) == p && !exact,
+                            @"relocated legacy entry should resolve without build metadata");
+                    require(!NativeCursorCompareEntry(p->entryName, start, body, relocated.length, false, &exact),
+                            @"unwind metadata cannot justify ignoring trailing bytes");
+                    require(!NativeCursorCompareEntry("SLSRegisterCursorWithImages2", start, body, relocated.length, true, &exact),
+                            @"wrong entry family");
+                    ((uint8_t *)relocated.mutableBytes)[n] ^= 1;
+                    require(!NativeCursorCompareEntry(p->entryName, start, relocated.bytes, relocated.length, true, &exact),
+                            @"accepted changed tail");
+                }
+            }
             if (i == 0) {
                 require(NativeCursorEntryLayoutMatches(p, data.bytes, data.length), @"captured layout mismatch");
                 require(!NativeCursorEntryLayoutMatches(p, data.bytes, data.length-4), @"truncated layout accepted");
-                if ([build isEqualToString:@"24H241"]) {
+                if ([build isEqualToString:@"23J520"]) {
+                    const uint8_t *bytes = data.bytes;
+                    require(!strcmp(p->entryName, "SLSRegisterCursorWithImages"), @"wrong Sonoma entry");
+                    require(target(0x276fc8 + p->connectionOffset, bytes+p->connectionOffset) == 0x4ab8, @"wrong Sonoma connection target");
+                    require(target(0x276fc8 + p->ipcOffset, bytes+p->ipcOffset) == 0xec34, @"wrong Sonoma IPC target");
+                    const NativeCursorProfile *sequoia = NativeCursorReferenceProfileForBuild("24H241");
+                    require(sequoia != NULL, @"missing Sequoia reference");
+                    NativeCursorProfile stale = *p; stale.guardOffset = sequoia->guardOffset;
+                    require(!NativeCursorEntryLayoutMatches(&stale, bytes, data.length), @"Sequoia guard accepted on Sonoma");
+                    stale = *p; stale.ipcOffset = sequoia->ipcOffset;
+                    require(!NativeCursorEntryLayoutMatches(&stale, bytes, data.length), @"Sequoia IPC site accepted on Sonoma");
+                } else if ([build isEqualToString:@"24H241"]) {
                     const uint8_t *bytes = data.bytes;
                     require(!strcmp(p->entryName, "SLSRegisterCursorWithImages"), @"legacy entry name missing");
                     require(target(0x18d041e64 + p->connectionOffset, bytes+p->connectionOffset) == 0x18cd725ac, @"wrong macOS 15 connection target");
