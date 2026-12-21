@@ -79,6 +79,29 @@ static const NativeCursorProfile nativeCursorProfiles[] = {
      "SLSRegisterCursorWithImages", 0xd4, 0xd1006488},
 };
 
+// Mach-O function starts measure the span to the next symbol, including
+// alignment. Only the legacy Images family can have extra trailing NOPs.
+// The fingerprint still covers every byte of the reviewed function body.
+static inline bool NativeCursorExtentMatches(const NativeCursorProfile *profile,
+                                             uint64_t start, size_t expected, size_t extent,
+                                             const uint8_t *tail, size_t tailLength) {
+    if (!profile || !profile->entryName || !expected || expected % 4 || start % 4 || extent < expected ||
+        extent > UINT64_MAX - start || extent - expected != tailLength) return false;
+    if (!tailLength) return true;
+    if (!tail || tailLength > 12 || tailLength % 4 ||
+        strcmp(profile->entryName, "SLSRegisterCursorWithImages")) return false;
+    // Padding must end at the next 8- or 16-byte boundary, without a full
+    // extra alignment unit. A non-NOP anywhere in the tail rejects the span.
+    uint64_t end = start + extent;
+    if (end % 16 && (end % 8 || tailLength >= 8)) return false;
+    for (size_t offset = 0; offset < tailLength; offset += 4) {
+        uint32_t word;
+        memcpy(&word, tail + offset, sizeof word);
+        if (word != 0xd503201f) return false;
+    }
+    return true;
+}
+
 // Reference-fixture lookup for offline tests; not used by runtime selection.
 static inline const NativeCursorProfile *NativeCursorReferenceProfileForBuild(const char *build) {
     if (!build) return NULL;
@@ -135,4 +158,29 @@ static inline bool NativeCursorEntryLayoutMatches(const NativeCursorProfile *pro
     memcpy(&ipc, bytes + profile->ipcOffset, 4);
     return guards[0] == profile->guardSubtract && guards[1] == 0xb100611f && guards[2] == profile->guardBranch &&
            (connection & 0xfc000000) == 0x94000000 && (ipc & 0xfc000000) == 0x94000000;
+}
+
+// Diagnostic comparison of a complete entry span only. A matching entry is
+// insufficient to use the bridge without both callees and live readback.
+static inline const NativeCursorProfile *NativeCursorCompareEntry(
+    const char *name, uint64_t address, const uint8_t *bytes, size_t extent,
+    bool fromFunctionStarts, bool *exact) {
+    if (!exact) return NULL;
+    *exact = false;
+    if (!name || !bytes) return NULL;
+    const NativeCursorProfile *relocated = NULL;
+    for (size_t i = 0; i < sizeof nativeCursorProfiles / sizeof nativeCursorProfiles[0]; ++i) {
+        const NativeCursorProfile *p = &nativeCursorProfiles[i];
+        size_t n = p->entryLength;
+        if (strcmp(p->entryName, name) || extent < n || (!fromFunctionStarts && extent != n) ||
+            !NativeCursorExtentMatches(p, address, n, extent, bytes+n, extent-n) ||
+            !NativeCursorEntryLayoutMatches(p, bytes, n)) continue;
+        if (NativeCursorCodeMatches(bytes, n, p->entrySHA256)) {
+            *exact = true;
+            return p;
+        }
+        if (!relocated && NativeCursorLayoutDigestMatches(bytes, n, p->layout->entry))
+            relocated = p;
+    }
+    return relocated;
 }

@@ -43,6 +43,24 @@ int main(void) { @autoreleasepool {
 
     for (size_t i = 0; i < sizeof nativeCursorProfiles / sizeof nativeCursorProfiles[0]; ++i) {
         const NativeCursorProfile *profile = &nativeCursorProfiles[i];
+        const bool legacy = !strcmp(profile->entryName, "SLSRegisterCursorWithImages");
+        uint32_t pad[] = {0xd503201f, 0xd503201f, 0xd503201f, 0xd503201f};
+        const uint8_t *tail = (const uint8_t *)pad;
+        size_t n = profile->entryLength;
+        uint64_t end = 0x10000;
+        require(NativeCursorExtentMatches(profile, end-n, n, n, NULL, 0), "exact span");
+        for (size_t extra = 4; extra <= 12; extra += 4) {
+            require(NativeCursorExtentMatches(profile, end-n-extra, n, n+extra, tail, extra) == legacy,
+                    "only legacy layouts accept up to three alignment NOPs");
+        }
+        require(!NativeCursorExtentMatches(profile, end-n, n, n+4, tail, 4), "misaligned next symbol");
+        require(!NativeCursorExtentMatches(profile, end-n-16, n, n+16, tail, 16), "excess padding");
+        require(!NativeCursorExtentMatches(profile, end-n-8, n, n+8, tail, 4), "partial tail read");
+        require(!NativeCursorExtentMatches(profile, end-n-4, n, n+4, NULL, 4), "missing tail bytes");
+        require(!NativeCursorExtentMatches(profile, end-n, n, n-4, NULL, 0), "short extent");
+        require(!NativeCursorExtentMatches(profile, UINT64_MAX-3, n, n+4, tail, 4), "overflow");
+        pad[1] = 0xd65f03c0;
+        require(!NativeCursorExtentMatches(profile, end-n-12, n, n+12, tail, 12), "code in padding");
         NSMutableData *data = [NSMutableData dataWithLength:profile->entryLength];
         uint32_t *words = data.mutableBytes;
         words[profile->guardOffset / 4] = profile->guardSubtract;

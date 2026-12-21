@@ -78,14 +78,24 @@ The Sequoia reference has an 804-byte entry and a 264-byte connection function.
 Both IPC functions are 696 bytes long, so their length alone cannot distinguish
 the two implementations. Each layout has its own call sites and fingerprints.
 
+On arm64, a span measured from one function start to the next may include
+alignment padding. For the legacy family only, the bridge accepts up to three
+trailing NOPs ending at the next 8- or 16-byte boundary. This requires an
+individual function span from LC_FUNCTION_STARTS. Every byte of the reviewed
+body still participates in fingerprinting. A short span, unreadable tail or
+extra instruction rejects the candidate even if the prefix matches exactly.
+Unwind-only comparisons still require the original length.
+
 ## Validation scope and remaining work
 
 - On 2026-12-21, a standalone probe on an arm64 macOS 14.8.7 (23J520) VM
   registered and read back 24, 25, 60, 120, 206 and 512 frames at requested
   intervals of 1/60 and 1/120 second. Both image scales, geometry and timing
   matched. The standard interface rejected 25 frames with error 1000.
-  Visible playback, app and Helper behavior with real themes, and other Sonoma
-  builds still need testing.
+  The updated bridge subsequently matched this VM by structure and verified
+  1/24/25/206/512 frames with both resolution sheets at 30 fps. The applied
+  theme read back 206 frames for Arrow and 140 for IBeam. These results do
+  not measure presentation rate or establish support for every Sonoma build.
 
 - On 2026-11-29, arm64 macOS 15.8.3 (24H241) target logs confirmed native
   24/25/206-frame probes, including both resolution sheets. The app and Helper
@@ -141,12 +151,17 @@ and missing segments, plus individual function extents from the starts table
 
 An optional fixture directory containing locally captured
 `BUILD-{entry,port,ipc}.bin` files for the five reference builds can be passed as
-the first argument to also run `profile-tests.m`. Captured OS code is not bundled.
+the first argument to also run `profile-tests.m`. The two legacy fixtures are
+also tested with simulated address relocations and alignment padding. These
+cases exercise the matcher independently of OS version strings. Captured OS
+code is not bundled.
 
 For live registration/readback, run
 `zsh tools/cursor-interface/检查光标接口.command` in a logged-in desktop session.
 It reports the resolved SkyLight entry family (`sls_register_entry`) and whether
 the entry extent came from LC_FUNCTION_STARTS or unwind metadata (`boundary=`).
+The entry comparison uses the same reference profiles as the bridge. The
+reported reference describes the matched code, not necessarily the host build.
 The Debug Mode setting also collects local registration logs and an IPC survey
 (`report.json` and `disassembly.txt`). The survey is static diagnostic evidence;
 its candidate addresses do not independently establish a safe ABI or successful

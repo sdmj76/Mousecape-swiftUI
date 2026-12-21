@@ -44,6 +44,30 @@ int main(int argc, const char **argv) { @autoreleasepool {
             }
             require(!NativeCursorCodeMatches(words, relocated.length, hashes[i]), @"relocation fixture unchanged");
             require(NativeCursorLayoutDigestMatches(relocated.bytes, relocated.length, layouts[i]), @"address-only change rejected");
+            if (!strcmp(p->entryName, "SLSRegisterCursorWithImages")) {
+                // Simulate a different image layout for every legacy function.
+                uint32_t pad[] = {0xd503201f, 0xd503201f};
+                size_t n = data.length;
+                uint64_t start = 0x10000 - n - sizeof pad;
+                [relocated appendBytes:pad length:sizeof pad];
+                const uint8_t *body = relocated.bytes;
+                require(NativeCursorExtentMatches(p, start, n, relocated.length, body+n, sizeof pad) &&
+                        NativeCursorLayoutDigestMatches(body, n, layouts[i]), @"relocated legacy body with padding");
+                if (i == 0) {
+                    bool exact = false;
+                    require(NativeCursorCompareEntry(p->entryName, start, data.bytes, n, true, &exact) == p && exact,
+                            @"wrong exact legacy reference");
+                    require(NativeCursorCompareEntry(p->entryName, start, body, relocated.length, true, &exact) == p && !exact,
+                            @"relocated legacy entry should resolve without build metadata");
+                    require(!NativeCursorCompareEntry(p->entryName, start, body, relocated.length, false, &exact),
+                            @"unwind metadata cannot justify ignoring trailing bytes");
+                    require(!NativeCursorCompareEntry("SLSRegisterCursorWithImages2", start, body, relocated.length, true, &exact),
+                            @"wrong entry family");
+                    ((uint8_t *)relocated.mutableBytes)[n] ^= 1;
+                    require(!NativeCursorCompareEntry(p->entryName, start, relocated.bytes, relocated.length, true, &exact),
+                            @"accepted changed tail");
+                }
+            }
             if (i == 0) {
                 require(NativeCursorEntryLayoutMatches(p, data.bytes, data.length), @"captured layout mismatch");
                 require(!NativeCursorEntryLayoutMatches(p, data.bytes, data.length-4), @"truncated layout accepted");
