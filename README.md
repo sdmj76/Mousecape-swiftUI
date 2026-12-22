@@ -70,7 +70,7 @@ Mousecape runs on Intel and Apple silicon Macs with **macOS 14 or later**.
 
 ## Quick start
 
-[Watch the Mousecape video tutorial on Bilibili](https://bilibili.com/video/BV14wUEzeEcZ/)
+[Watch the Mousecape video tutorial on Youtube](https://youtu.be/HL0KT7XoKvg)
 
 ### Apply your first theme
 
