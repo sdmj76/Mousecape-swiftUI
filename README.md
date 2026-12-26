@@ -75,7 +75,7 @@ Mousecape runs on Intel and Apple silicon Macs with **macOS 14 or later**.
 ### Apply your first theme
 
 1. Download [Kiriko.cape](Example/Kiriko.cape), [Splatoon3.cape](Example/Splatoon3.cape) or [SideOrder.cape](Example/SideOrder.cape). If GitHub shows a file page, click the download button at the top right.
-2. Double-click the `.cape` file or drag it onto the Mousecape home screen.
+2. Double-click the `.cape` or `.capez` file, drag it onto the Mousecape home screen or choose **File > Import Cape...** (⌘I).
 3. Select the imported theme and click the checkmark (**Apply**) at the top right.
 4. **Turn on Apply at Login in Settings > General** to keep your theme after a restart. Otherwise, you will need to reapply the theme manually after restarting your Mac.
 
@@ -87,7 +87,7 @@ To switch back, choose **File > Reset System Cursor** in Mousecape.
 <summary>Import a Windows cursor theme</summary>
 
 1. Unzip a [Windows cursor pack](Example/Windows/) and find the folder that directly contains a valid `.inf` configuration file and the cursors.
-2. Drag one or more folders onto **Home** along with any `.cape` files you want to import. You can also select a single folder with **File > Import from Windows...** (⇧⌘I).
+2. Drag one or more folders onto **Home** along with any `.cape` or `.capez` files you want to import. You can also select a single folder with **File > Import from Windows...** (⇧⌘I).
 3. Select the new theme and click **Apply**.
 
 Packs such as the [Splatoon 3 and Side Order ZIP](Example/Windows/Splatoon%203%20and%20Side%20Order.zip) have no `.inf` file. Use the `.cape` files above for the full themes, or add individual `.cur` and `.ani` files in the [editor](#advanced-features).
@@ -187,7 +187,8 @@ If custom cursors keep reverting to the system pointer, check **Settings > Gener
 <details>
 <summary>Export a theme or capture current cursors</summary>
 
-- **Share a saved theme** — Select it and choose **File > Export Cape...** to save the entire set as a single `.cape` file.
+- **Share a theme** — Select it and choose **File > Export Cape...** (⌘E) to save a `.capez` file. Mousecape keeps the highest resolution stored for each cursor, saves identical images only once and compresses them losslessly.
+- **Import a shared theme** — Use a version of Mousecape that supports `.capez`. Mousecape rebuilds the smaller sizes and saves a `.cape` file in your library. The rebuilt images may differ slightly from the originals. You can still import existing `.cape` files.
 - **Capture the cursors in use** — Choose **File > Dump Current Cursors** or press **⌘R** to add the current system cursors to your library.
 
 </details>
@@ -282,7 +283,7 @@ Each frame can be up to **1024 pixels** wide and high. Mousecape stores up to **
 <details>
 <summary>Why can’t an older version open a new theme?</summary>
 
-Older versions may not recognize the image format inside the theme. Update Mousecape and import the `.cape` file again.
+Older versions of Mousecape cannot import `.capez` files and may not recognize some images inside `.cape` files. Update Mousecape and try importing the theme again.
 
 </details>
 
