@@ -1,5 +1,6 @@
 #import "CursorIPCReport.h"
-#import <Foundation/Foundation.h>
+
+#if defined(__arm64__)
 #import <CommonCrypto/CommonDigest.h>
 #include <dlfcn.h>
 #include <mach/mach.h>
@@ -254,6 +255,7 @@ static int capture(NSString *out, void *sky, void *cg) {
     if(!ok){fprintf(stderr,"Write failed: %s\n",error.description.UTF8String);return 4;}
     return functions.count ? 0 : 3;
 }
+#endif
 
 int MCCaptureCursorIPCReport(NSString *directory) {
 #if defined(__arm64__)

@@ -49,7 +49,7 @@ static bool hasMatchingSheet(CGImageRef expected, NSArray *received) {
     return false;
 }
 
-static CGImageRef newTestSheet(NSUInteger frames, NSUInteger scale) {
+static CGImageRef CF_RETURNS_RETAINED newTestSheet(NSUInteger frames, NSUInteger scale) {
     size_t width = testSize.width * scale, height = testSize.height * scale;
     CGContextRef ctx = newBitmap(width, height * frames);
     if (!ctx) return NULL;
