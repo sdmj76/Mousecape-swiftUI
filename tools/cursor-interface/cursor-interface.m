@@ -136,7 +136,7 @@ int main(void) {
         setvbuf(stdout, NULL, _IOLBF, 0);
         void *sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
                            RTLD_LAZY | RTLD_LOCAL);
-        // macOS 26/27 use Images2; macOS 15 uses the legacy Images entry.
+        // macOS 26/27 use Images2; macOS 14/15 use the legacy Images entry.
         void *entry = sky ? dlsym(sky, "SLSRegisterCursorWithImages2") : NULL;
         const char *entryName = "SLSRegisterCursorWithImages2";
         if (!entry && sky) {
@@ -145,7 +145,7 @@ int main(void) {
         }
         printf("probe_schema=3 skylight=%s sls_register_entry=%s\n", sky ? "loaded" : "missing",
                entry ? entryName : "missing");
-        printEntryComparison(entry);
+        printEntryComparison(entry, entryName);
         MainConnection connect = dlsym(RTLD_DEFAULT, "CGSMainConnectionID");
         RegisterImages reg = dlsym(RTLD_DEFAULT, "CGSRegisterCursorWithImages");
         CopyImages copy = dlsym(RTLD_DEFAULT, "CGSCopyRegisteredCursorImages");
