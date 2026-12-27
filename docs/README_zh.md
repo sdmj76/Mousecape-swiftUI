@@ -75,7 +75,7 @@
 ### 应用第一个光标主题
 
 1. 从 [Kiriko.cape](../Example/Kiriko.cape)、[Splatoon3.cape](../Example/Splatoon3.cape) 和 [SideOrder.cape](../Example/SideOrder.cape) 中任选一个主题下载。如果打开的是 GitHub 文件页，点击右上角的下载按钮。
-2. 双击 `.cape` 文件，或将它拖到 Mousecape 主页。
+2. 双击 `.cape` 或 `.capez` 文件，或将它拖到 Mousecape 主页。也可以选择 **文件 > 导入 Cape...**（⌘I）。
 3. 选中导入的主题，点击右上角的对勾（**应用**）。
 4. **务必在「设置 > 通用」中开启「开机自动应用」**。否则，重启 Mac 后需要手动重新应用主题。
 
@@ -87,7 +87,7 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 <summary>导入 Windows 光标主题</summary>
 
 1. 解压 [Windows 光标包](../Example/Windows/)，找到直接包含有效 `.inf` 配置文件和光标文件的文件夹。
-2. 将一个或多个文件夹拖到 **主页**，可以同时拖入 `.cape` 文件。也可以通过 **文件 > 从 Windows 导入...**（⇧⌘I）选择单个文件夹。
+2. 将一个或多个文件夹拖到 **主页**，可以同时拖入 `.cape` 或 `.capez` 文件。也可以通过 **文件 > 从 Windows 导入...**（⇧⌘I）选择单个文件夹。
 3. 选中新主题，点击 **应用**。
 
 有些光标包（如 [Splatoon 3 和 Side Order 的 Windows 压缩包](../Example/Windows/Splatoon%203%20and%20Side%20Order.zip)）不含 `.inf` 文件，可以在[编辑器](#进阶功能)中逐个添加 `.cur` 或 `.ani` 文件。要直接导入这两套主题，请使用上方的 `.cape` 文件。
@@ -187,7 +187,8 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 <details>
 <summary>导出主题与提取当前光标</summary>
 
-- **分享已保存的主题** — 选中主题，选择 **文件 > 导出 Cape...**，将整套光标保存为一个 `.cape` 文件。
+- **分享主题** — 选中主题，选择 **文件 > 导出 Cape...**（⌘E），保存为 `.capez` 文件。Mousecape 只保留每个光标已保存的最高分辨率图像，相同图像只存一份，并进行无损压缩。
+- **导入分享的主题** — 请使用支持 `.capez` 的新版 Mousecape。导入时会重新生成较小尺寸的图像，并将主题以 `.cape` 格式存入主题库。重新生成的图像可能与原来略有差异。已有的 `.cape` 文件仍可直接导入。
 - **提取正在使用的光标** — 选择 **文件 > 提取当前光标** 或按 **⌘R**，将当前系统光标保存到主题库。
 
 </details>
@@ -282,7 +283,7 @@ Mousecape 未使用 Apple 开发者 ID 证书签名，macOS 可能会阻止首�
 <details>
 <summary>旧版 Mousecape 无法打开新主题怎么办？</summary>
 
-旧版可能无法读取新主题中的图片格式。请更新 Mousecape 后重新导入 `.cape` 文件。
+旧版 Mousecape 无法导入 `.capez` 文件，也可能无法识别部分 `.cape` 文件中的图片格式。请更新 Mousecape 后重新导入。
 
 </details>
 

@@ -107,8 +107,8 @@ extern NSArray<NSString *> *MCIBeamSynonyms(void);
 extern void MCEnumerateAllCursorIdentifiers(void (NS_NOESCAPE ^block)(NSString *identifier));
 
 /// Downsample a sprite sheet image from fromCount frames to toCount frames using uniform sampling.
-/// Returns NULL if the bitmap context cannot be created.
-extern CGImageRef _Nullable MCDownsampleSpriteSheetImage(CGImageRef spriteSheet, NSUInteger fromCount, NSUInteger toCount);
+/// Returns a retained image, or NULL on failure.
+extern CGImageRef _Nullable MCDownsampleSpriteSheetImage(CGImageRef spriteSheet, NSUInteger fromCount, NSUInteger toCount) CF_RETURNS_RETAINED;
 
 /// Bake a drop shadow into a set of sprite-sheet representations and expand the
 /// registration geometry to fit it. Mirrors MACCursorShadow in MaCursor.
