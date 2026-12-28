@@ -230,7 +230,7 @@ extension MousecloakCLI {
 extension MousecloakCLI {
     struct Scale: ParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Set cursor scale (syncs to Accessibility settings) or get current scale"
+            abstract: "Set or read the current session's cursor scale"
         )
 
         @Argument(help: "Scale value (optional, omit to get current scale)")
@@ -242,12 +242,27 @@ extension MousecloakCLI {
             printHeader(suppressCopyright: options.suppressCopyright)
 
             if let scale = scaleValue {
-                setCursorScale(scale)
+                guard setCursorScale(scale) else {
+                    throw ScaleError.writeFailed
+                }
             } else {
-                print("\(cursorScale())")
+                let scale = cursorScale()
+                guard scale.isFinite else { throw ScaleError.readFailed }
+                print(scale)
             }
 
             printFooter(suppressCopyright: options.suppressCopyright)
+        }
+
+        private enum ScaleError: LocalizedError {
+            case writeFailed, readFailed
+
+            var errorDescription: String? {
+                switch self {
+                case .writeFailed: return "Could not apply and verify the requested cursor scale."
+                case .readFailed: return "Could not read the current cursor scale."
+                }
+            }
         }
     }
 }

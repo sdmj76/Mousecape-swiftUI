@@ -126,6 +126,9 @@ sh tools/cursor-interface/run-offline-tests.sh
 
 The backup test uses a simulated cursor registry and a temporary directory to
 check partial backups, failed writes, compatibility playback and verified removal.
+The scale test runs the display callback with simulated preferences and cursor
+scale APIs. It checks that only the saved scale is written after reconfiguration
+and that failed writes, ignored writes and readback errors are reported.
 The interface tests use synthetic instructions and do not require captured OS binaries,
 WindowServer or cursor registration. They check address normalization and reject
 changed opcodes, internal branches, guards, truncated and oversized input. Input

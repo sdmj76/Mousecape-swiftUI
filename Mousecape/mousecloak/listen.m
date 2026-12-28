@@ -269,6 +269,13 @@ static void reapplySavedCape(const char *trigger, NSString *user) {
           (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
 }
 
+static void restoreSavedCursorScale(const char *trigger) {
+    float scale = defaultCursorScale();
+    BOOL restored = setCursorScale(scale);
+    MMLog("Session apply | trigger=%s stage=restore-scale target=%.2f status=%s",
+          trigger, scale, restored ? "success" : "failed");
+}
+
 static id observeSystemWake(void) {
     return [NSWorkspace.sharedWorkspace.notificationCenter
         addObserverForName:NSWorkspaceDidWakeNotification
@@ -276,9 +283,7 @@ static id observeSystemWake(void) {
         queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *notification) {
             reapplySavedCape("system-wake", NSUserName());
-            float scale = defaultCursorScale();
-            BOOL scaleRestored = setCursorScale(scale);
-            MMLog("Wake recovery: cursor scale %.2fx update %s", scale, scaleRestored ? "succeeded" : "failed");
+            restoreSavedCursorScale("system-wake");
         }];
 }
 
@@ -337,8 +342,7 @@ static void UserSpaceChanged(SCDynamicStoreRef	store, CFArrayRef changedKeys, vo
 
     reapplyForConsoleUserChange((__bridge NSString *)currentConsoleUser);
 
-    setCursorScale(defaultCursorScale());
-    MMLog("Cursor scale applied");
+    restoreSavedCursorScale("console-user-change");
 
     CFRelease(currentConsoleUser);
 }
@@ -356,21 +360,12 @@ void reconfigurationCallback(CGDirectDisplayID display,
     MMLog("  kCGDisplayAddFlag: %s", (flags & kCGDisplayAddFlag) ? "YES" : "NO");
     MMLog("  kCGDisplayRemoveFlag: %s", (flags & kCGDisplayRemoveFlag) ? "YES" : "NO");
 
-    reapplySavedCape("display-change", NSUserName());
+    // The begin notification still describes the old display configuration.
+    if (flags & kCGDisplayBeginConfigurationFlag) return;
 
-    // Re-apply the saved cursor scale from preferences.
-    // On macOS 27 beta, display reconfiguration can reset the system cursor
-    // scale to 1.0, so we must restore from the user's saved preference rather
-    // than reading the (already-reset) current value from the system.
-    float savedScale = defaultCursorScale();
-    float currentScale = 0;
-    CGSGetCursorScale(CGSMainConnectionID(), &currentScale);
-    MMLog("Cursor scale after display change: %.2f (saved: %.2f)", currentScale, savedScale);
-    // Force a re-apply even if values match — some macOS versions ignore
-    // a "same-value" set and need a nudge to actually take effect.
-    CGSSetCursorScale(CGSMainConnectionID(), savedScale + .3f);
-    setCursorScale(savedScale);
-    MMLog("Cursor scale restored to %.2f", savedScale);
+    reapplySavedCape("display-change", NSUserName());
+    // A temporary scale can survive if a subsequent write fails or is ignored.
+    restoreSavedCursorScale("display-change");
 }
 
 
@@ -415,8 +410,7 @@ void listener(void) {
     } else {
         MMLog("No cape configured - running in standby mode");
     }
-    setCursorScale(defaultCursorScale());
-    MMLog("Initial cursor scale applied");
+    restoreSavedCursorScale("listener-startup");
 
     CFRunLoopAddSource(CFRunLoopGetCurrent(), rls, kCFRunLoopDefaultMode);
     MMLog("Entering run loop...");
@@ -466,8 +460,7 @@ const char *startSessionMonitor(void) {
           displayStatus == kCGErrorSuccess ? "ready" : "failed", displayStatus);
 
     reapplySavedCape("helper-startup", NSUserName());
-    BOOL scaleRestored = setCursorScale(defaultCursorScale());
-    MMLog("Session monitor | stage=restore-scale status=%s", scaleRestored ? "success" : "failed");
+    restoreSavedCursorScale("helper-startup");
 
     CFRunLoopAddSource(CFRunLoopGetMain(), rls, kCFRunLoopDefaultMode);
     MMLog("Session monitor | stage=attach-run-loop-source status=ready");

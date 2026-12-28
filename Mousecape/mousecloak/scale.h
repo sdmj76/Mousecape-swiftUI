@@ -13,8 +13,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Returns NAN if the session scale cannot be read.
 extern float cursorScale(void);
 extern float defaultCursorScale(void);
+/// Returns YES only when the session reports the requested scale after writing.
 extern BOOL setCursorScale(float scale);
 
 NS_ASSUME_NONNULL_END
