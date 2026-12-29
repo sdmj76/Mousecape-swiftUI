@@ -221,7 +221,7 @@ Turn on **Apply at Login** in **Settings > General** and apply your preferred th
 <details>
 <summary>Will automatic switching work if I hide the menu bar icon?</summary>
 
-Yes. Turning off **Show Menu Bar Tool** hides the icon and leaves the helper running.
+Yes. Turning off **Show Menu Bar Tool** hides the icon and stops the helper from scanning the theme list. The helper still monitors appearance changes. You may briefly see a second MousecapeHelper process while it applies or resets cursors. That process exits when the operation finishes.
 
 </details>
 
