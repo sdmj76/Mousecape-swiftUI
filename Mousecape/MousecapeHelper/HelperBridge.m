@@ -33,7 +33,8 @@ NSString *MCWorkerPrepareIPC(void) {
     return status;
 }
 
-BOOL MCWorkerApplyCape(NSData *data, BOOL reapply) {
+BOOL MCWorkerApplyCape(NSData *data, BOOL reapply, bool *didReset) {
+    *didReset = false;
     // Reuse the exact bytes inspected before the worker received permission
     // to commit. Avoid a second full file read and Swift dictionary bridging.
     NSDictionary *cape = [NSPropertyListSerialization propertyListWithData:data
@@ -44,5 +45,5 @@ BOOL MCWorkerApplyCape(NSData *data, BOOL reapply) {
     if (![cursors isKindOfClass:NSDictionary.class] || !cursors.count ||
         ![identifier isKindOfClass:NSString.class] || !identifier.length ||
         [identifier containsString:@"/"]) return NO;
-    return reapply ? applyCapeReapply(cape) : applyCape(cape);
+    return reapply ? applyCapeReapply(cape) : MCApplyCapeReportingReset(cape, didReset);
 }

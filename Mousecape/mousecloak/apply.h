@@ -19,6 +19,8 @@ extern BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, B
 /// Local validation only, without touching the login session.
 extern BOOL MCCapeHasApplicableCursor(NSDictionary *cape);
 extern BOOL applyCape(NSDictionary *dictionary);
+/// Reports whether fresh apply passed validation and cleared the selection.
+extern BOOL MCApplyCapeReportingReset(NSDictionary *dictionary, bool *didReset);
 extern BOOL applyCapeAtPath(NSString *path);
 // Reapply mode: skip resetAllCursors() + backupAllCursors() to avoid cursor flash.
 // Use when re-applying the same cape (Helper startup, session change, display reconfiguration).

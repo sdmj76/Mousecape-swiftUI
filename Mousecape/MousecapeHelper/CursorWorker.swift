@@ -12,7 +12,7 @@ nonisolated enum CursorOperation: Codable, Equatable, Sendable {
     case startup(identifier: String?, resetToken: String?)
     case replay
     case console(user: String)
-    case retry(identifier: String, resetToken: String?)
+    case retry(identifier: String, resetToken: String?, allowEmpty: Bool = false)
     case select(identifier: String)
     case appearance(identifier: String)
     case reset
@@ -31,11 +31,17 @@ nonisolated enum CursorOperation: Codable, Equatable, Sendable {
         switch self {
         case .startup(let identifier, let token):
             return selection == identifier && MCExplicitResetToken() == token
-        case .retry(let identifier, let token):
-            return (selection == nil || selection == identifier) && MCExplicitResetToken() == token
+        case .retry(let identifier, let token, let allowEmpty):
+            return (selection == identifier || (allowEmpty && selection == nil)) && MCExplicitResetToken() == token
         default:
             return true
         }
+    }
+
+    func recovery(after result: CursorResult) -> CursorOperation? {
+        guard case .startup(let identifier?, let token) = self,
+              result == .retryIPC || result == .retryIPCAfterReset else { return nil }
+        return .retry(identifier: identifier, resetToken: token, allowEmpty: result == .retryIPCAfterReset)
     }
 }
 
@@ -44,6 +50,8 @@ nonisolated enum CursorResult: Int32, Sendable {
     case failed
     case skipped
     case retryIPC
+    case retryIPCAfterReset
+    case retryBackup
 }
 
 @main
@@ -87,7 +95,7 @@ enum CursorWorker {
             return CapeMetadata.url(for: identifier)
         case .console(let user):
             return appliedCapePathForUser(user).map { URL(fileURLWithPath: $0) }
-        case .retry(let identifier, _):
+        case .retry(let identifier, _, _):
             return CapeMetadata.url(for: identifier)
         case .startup(let identifier, _):
             return identifier.flatMap(CapeMetadata.url(for:))
@@ -147,10 +155,12 @@ enum CursorWorker {
             // A verified retry must then run the full setup before applying.
             reapply = !firstLogin
         case .console:
-            if MCLoginSessionNeedsSetup() || !MCSystemBackupExists() {
-                guard backupAllCursors(), MCSystemBackupExists() else { return .failed }
-                MCMarkLoginSessionHandled()
-            }
+            // Arrow can survive a partial backup. The per-cursor pass skips
+            // existing originals and must succeed on every attempt.
+            let needsSetup = MCLoginSessionNeedsSetup() || !MCSystemBackupExists()
+            guard backupAllCursors(), MCSystemBackupExists() else { return .retryBackup }
+            if needsSetup { MCMarkLoginSessionHandled() }
+            guard MCWorkerSelection() == selection else { return .skipped }
             reapply = true
         case .replay:
             reapply = true
@@ -158,14 +168,20 @@ enum CursorWorker {
             return .failed
         }
 
-        let success = MCWorkerApplyCape(data, reapply)
+        var didReset = false
+        let success = MCWorkerApplyCape(data, reapply, &didReset)
         MCWorkerSyncSelection()
         if firstLogin && success && MCSystemBackupExists() {
             MCMarkLoginSessionHandled()
         }
         debugLog("Worker apply | operation=\(operation) ipc=\(status) mode=\(reapply ? "reapply" : "fresh") success=\(success)")
         // With no WindowServer connection even the 24-frame copy may fail.
-        if operation.isStartup && transient { return .retryIPC }
+        if operation.isStartup && transient {
+            if !success && !reapply && didReset && MCWorkerSelection() == nil {
+                return .retryIPCAfterReset
+            }
+            return .retryIPC
+        }
         return success ? .success : .failed
     }
 }

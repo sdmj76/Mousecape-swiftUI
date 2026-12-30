@@ -14,6 +14,7 @@ private enum Fixture {
         var backupSucceeds = true
         var backupCreatesMarker = true
         var applySucceeds = true
+        var resetClearsSelection = true
         var ipc = "verified-system"
         var changeDuringProbe = false
         var exitDuringProbe = false
@@ -81,10 +82,53 @@ private enum Fixture {
         print("PASS metadata, XML, binary, 24/25/206/512, fallback, cache and removal")
     }
 
-    static func perform(_ op: CursorOperation, check: @escaping CursorWorkQueue.Check = { true }) async -> CursorResult {
+    static func perform(_ op: CursorOperation, on queue: CursorWorkQueue? = nil,
+                        check: @escaping CursorWorkQueue.Check = { true }) async -> CursorResult {
         await withCheckedContinuation { continuation in
-            CursorWorkQueue.shared.enqueue(op, isCurrent: check) { continuation.resume(returning: $0) }
+            (queue ?? CursorWorkQueue.shared).enqueue(op, isCurrent: check) { continuation.resume(returning: $0) }
         }
+    }
+
+    static func checkConsoleRetries() async throws {
+        let queue = CursorWorkQueue(consoleRetryDelay: .milliseconds(30))
+        let console = CursorOperation.console(user: NSUserName())
+        // Arrow already exists but a different cursor failed. A wake arriving
+        // before the next attempt must never register an unprotected cursor.
+        current = State(backupSucceeds: false)
+        let partial = await perform(console, on: queue)
+        let wake = await perform(.replay, on: queue)
+        precondition(partial == .retryBackup && wake == .skipped && current.events == ["probe", "backup"])
+        current.backupSucceeds = true
+        while !current.events.contains("reapply") { try await Task.sleep(for: .milliseconds(10)) }
+        await withCheckedContinuation { done in queue.checkAppearanceWhenIdle { done.resume() } }
+        precondition(current.events == ["probe", "backup", "probe", "backup", "reapply"])
+        let resumed = await perform(.replay, on: queue)
+        precondition(resumed == .success)
+
+        current = State(backupSucceeds: false)
+        _ = await perform(console, on: queue)
+        while current.events.filter({ $0 == "backup" }).count < 4 { try await Task.sleep(for: .milliseconds(10)) }
+        await withCheckedContinuation { done in queue.checkAppearanceWhenIdle { done.resume() } }
+        try await Task.sleep(for: .milliseconds(100))
+        let exhausted = await perform(.replay, on: queue)
+        precondition(exhausted == .skipped && current.events == Array(repeating: ["probe", "backup"], count: 4).flatMap { $0 })
+
+        for next in [CursorOperation.console(user: "next"), .select(identifier: "test.short"), .reset] {
+            current = State(backupSucceeds: false)
+            _ = await perform(console, on: queue)
+            current.backupSucceeds = true
+            _ = await perform(next, on: queue)
+            let events = current.events
+            try await Task.sleep(for: .milliseconds(100))
+            precondition(current.events == events && events.filter { $0 == "backup" }.count == (next == .console(user: "next") ? 2 : 1))
+        }
+        current = State(backupSucceeds: false)
+        _ = await perform(console, on: queue)
+        current.selection = "test.short" // explicit selection in the main app
+        try await Task.sleep(for: .milliseconds(100))
+        let newSelection = await perform(.replay, on: queue)
+        precondition(newSelection == .success && current.events == ["probe", "backup", "reapply"])
+        print("PASS partial console backup, replay gate, bounded retries and superseding choices")
     }
 
     static func expect(_ op: CursorOperation, _ state: State, _ result: CursorResult, _ events: [String]) async {
@@ -123,17 +167,18 @@ private enum Fixture {
         await expect(startLong, State(selection: "test.short", firstLogin: true), .skipped, [])
         await expect(.console(user: NSUserName()), State(firstLogin: true), .success,
                      ["probe", "backup", "handled", "reapply"])
-        await expect(.console(user: NSUserName()), State(firstLogin: true, backupSucceeds: false), .failed,
+        await expect(.console(user: NSUserName()), State(firstLogin: true, backupSucceeds: false), .retryBackup,
                      ["probe", "backup"])
-        await expect(.console(user: NSUserName()), State(), .success, ["probe", "reapply"])
+        await expect(.console(user: NSUserName()), State(), .success, ["probe", "backup", "reapply"])
         await expect(.console(user: NSUserName()), State(backupPresent: false), .success,
                      ["probe", "backup", "handled", "reapply"])
         // backupAllCursors returning YES without an Arrow backup must abort reapply.
-        await expect(.console(user: NSUserName()), State(backupPresent: false, backupSucceeds: true, backupCreatesMarker: false), .failed,
+        await expect(.console(user: NSUserName()), State(backupPresent: false, backupSucceeds: true, backupCreatesMarker: false), .retryBackup,
                      ["probe", "backup"])
         print("PASS first login, same-session restart, no selection, failed backup/apply and console switch")
 
         await expect(.select(identifier: "test.short"), State(), .success, ["fresh"])
+        try await checkConsoleRetries()
         await expect(.select(identifier: "test.long"), State(), .success, ["probe", "reapply"])
         await expect(.appearance(identifier: "test.short"), State(), .success, ["fresh"])
         await expect(.appearance(identifier: "test.long"), State(), .skipped, ["probe"])
@@ -144,17 +189,26 @@ private enum Fixture {
         await expect(startLong, State(ipc: "connection-unavailable"), .retryIPC, ["probe", "reapply"])
         await expect(startLong, State(applySucceeds: false, ipc: "connection-unavailable"), .retryIPC,
                      ["probe", "reapply"])
-        let retry = CursorOperation.retry(identifier: "test.long", resetToken: nil)
+        let retry = startLong.recovery(after: .retryIPC)!
+        await expect(retry, State(selection: nil), .skipped, [])
+        await expect(startLong, State(firstLogin: true, ipc: "readback-failed"),
+                     .retryIPC, ["probe", "fresh", "handled"])
+        await expect(retry, State(selection: nil, firstLogin: true), .skipped, [])
+        await expect(startLong, State(firstLogin: true, applySucceeds: false, resetClearsSelection: false, ipc: "readback-failed"),
+                     .retryIPC, ["probe", "fresh"])
+        precondition(current.selection == "test.long")
         await expect(retry, State(ipc: "readback-failed"), .retryIPC, ["probe"])
         await expect(retry, State(ipc: "unsupported-interface"), .skipped, ["probe"])
         await expect(retry, State(selection: "test.short"), .skipped, [])
-        await expect(retry, State(selection: nil, resetToken: "user", firstLogin: true), .skipped, [])
+        let afterReset = startLong.recovery(after: .retryIPCAfterReset)!
+        await expect(afterReset, State(selection: nil, resetToken: "user", firstLogin: true), .skipped, [])
+        await expect(afterReset, State(selection: "test.short"), .skipped, [])
         await expect(startLong, State(firstLogin: true, applySucceeds: false, ipc: "readback-failed"),
-                     .retryIPC, ["probe", "fresh"])
+                     .retryIPCAfterReset, ["probe", "fresh"])
         precondition(current.selection == nil)
         current.ipc = "verified-native"
         current.applySucceeds = true
-        let recovered = await perform(retry)
+        let recovered = await perform(afterReset)
         precondition(recovered == .success && current.selection == "test.long")
         precondition(current.events == ["probe", "fresh", "probe", "fresh", "handled"])
         let generation = CursorWorkQueue.shared.selectionGeneration
@@ -259,13 +313,14 @@ func resetAllCursors() {
     Fixture.current.resetToken = "user"
     Fixture.current.events.append("reset")
 }
-func MCWorkerApplyCape(_ data: Data, _ reapply: Bool) -> Bool {
+func MCWorkerApplyCape(_ data: Data, _ reapply: Bool, _ didReset: inout Bool) -> Bool {
     Fixture.current.events.append(reapply ? "reapply" : "fresh")
     for _ in 0..<500 {
         if !Fixture.current.pauseDuringApply { break }
         Thread.sleep(forTimeInterval: 0.01)
     }
-    if !reapply { Fixture.current.selection = nil }
+    didReset = !reapply && Fixture.current.resetClearsSelection
+    if didReset { Fixture.current.selection = nil }
     if Fixture.current.applySucceeds {
         let plist = try! PropertyListSerialization.propertyList(from: data, format: nil) as! [String: Any]
         Fixture.current.selection = plist["Identifier"] as? String

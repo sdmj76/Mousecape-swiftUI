@@ -17,7 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 NSString * _Nullable MCWorkerSelection(void);
 void MCWorkerSyncSelection(void);
 NSString *MCWorkerPrepareIPC(void);
-BOOL MCWorkerApplyCape(NSData *data, BOOL reapply);
+BOOL MCWorkerApplyCape(NSData *data, BOOL reapply, bool *didReset);
 NS_ASSUME_NONNULL_END
 
 #endif /* MousecapeHelper_Bridging_Header_h */

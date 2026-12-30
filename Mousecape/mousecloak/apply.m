@@ -602,7 +602,9 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
 // When isReapply is YES, skip resetAllCursors() + backupAllCursors() to avoid
 // the visible flash when re-applying the same cape (e.g. Helper startup, session change).
 // CGSRegisterCursorWithImages() can directly overwrite already-registered cursors.
-static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyProgressBlock progress) {
+static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyProgressBlock progress,
+                              bool *didReset) {
+    if (didReset) *didReset = false;
     @autoreleasepool {
         if (!MCCapeHasApplicableCursor(dictionary)) {
             MMLog("Skipping cape without applicable cursor images");
@@ -635,7 +637,8 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
 
         if (!isReapply) {
             MMLog("--- Calling resetAllCursors ---");
-            MCResetAllCursorsWhileHidden();
+            BOOL cleared = MCResetAllCursorsWhileHidden();
+            if (didReset) *didReset = cleared;
             MMLog("--- Calling backupAllCursors ---");
             if (!backupAllCursors()) {
                 MMLog("Aborting fresh apply because a cursor could not be backed up");
@@ -723,11 +726,15 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
 }
 
 BOOL applyCape(NSDictionary *dictionary) {
-    return applyCapeInternal(dictionary, NO, nil);
+    return applyCapeInternal(dictionary, NO, nil, NULL);
+}
+
+BOOL MCApplyCapeReportingReset(NSDictionary *dictionary, bool *didReset) {
+    return applyCapeInternal(dictionary, NO, nil, didReset);
 }
 
 BOOL applyCapeReapply(NSDictionary *dictionary) {
-    return applyCapeInternal(dictionary, YES, nil);
+    return applyCapeInternal(dictionary, YES, nil, NULL);
 }
 
 // Shared path validation + loading; the four public entry points differ only in
@@ -769,7 +776,7 @@ static BOOL applyCapeAtPathInternal(NSString *path, BOOL isReapply, MCApplyProgr
     NSDictionary *cape = [NSDictionary dictionaryWithContentsOfFile:standardPath];
     if (cape) {
         MMLog("Cape file loaded successfully, applying%s...", isReapply ? " in reapply mode" : "");
-        return applyCapeInternal(cape, isReapply, progress);
+        return applyCapeInternal(cape, isReapply, progress, NULL);
     }
     MMLog(BOLD RED "Could not parse valid cape file" RESET);
     return NO;

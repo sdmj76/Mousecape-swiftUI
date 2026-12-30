@@ -258,12 +258,7 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 let operation = consoleUser.map { CursorOperation.console(user: $0) } ?? .replay
                 debugLog("Session apply | trigger=\(trigger) stage=queued")
-                let generation = CursorWorkQueue.shared.selectionGeneration
-                CursorWorkQueue.shared.enqueue(operation, completion: { result in
-                    if let consoleUser, result == .failed, !MCSystemBackupExists() {
-                        Self.scheduleConsoleRetry(user: consoleUser, generation: generation, attempts: 3)
-                    }
-                })
+                CursorWorkQueue.shared.enqueue(operation)
             }
         })
         debugLog("Helper startup | session_monitor=\(sessionMonitorStatus)")
@@ -276,25 +271,10 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
             CursorWorkQueue.shared.selectionGeneration == generation && startup.stillCurrent(MCWorkerSelection())
         }, completion: { [weak self] result in
             AppearanceCapeSwitcher.shared.start()
-            if result == .retryIPC, let selection {
-                self?.scheduleRecovery(.retry(identifier: selection, resetToken: resetToken), generation: generation, attempts: 3)
+            if let retry = startup.recovery(after: result) {
+                self?.scheduleRecovery(retry, generation: generation, attempts: 3)
             }
         })
-    }
-
-    // Console switches can momentarily lack a readable system cursor for backup.
-    private static func scheduleConsoleRetry(user: String, generation: UInt, attempts: Int) {
-        guard attempts > 0 else { return }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            CursorWorkQueue.shared.enqueue(.console(user: user), isCurrent: {
-                CursorWorkQueue.shared.selectionGeneration == generation
-            }, completion: { result in
-                if result == .failed, !MCSystemBackupExists() {
-                    Self.scheduleConsoleRetry(user: user, generation: generation, attempts: attempts - 1)
-                }
-            })
-        }
     }
 
     // An early login may have no usable WindowServer connection. Each retry

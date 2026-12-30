@@ -97,7 +97,7 @@ void resetAllCursors(void) {
     }
 }
 
-void MCResetAllCursorsWhileHidden(void) {
+BOOL MCResetAllCursorsWhileHidden(void) {
     MMLog("=== resetAllCursors ===");
 
     // Save current scale settings
@@ -138,4 +138,5 @@ void MCResetAllCursorsWhileHidden(void) {
     MCSetDefault(originalScalePref, MCPreferencesCursorScaleKey);
 
     MMLog("=== resetAllCursors complete ===");
+    return err == kCGErrorSuccess;
 }

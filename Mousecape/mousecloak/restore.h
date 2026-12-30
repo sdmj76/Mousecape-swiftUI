@@ -17,7 +17,8 @@ extern NSString *restoreStringForIdentifier(NSString *identifier);
 extern void restoreCursorForIdentifier(NSString *ident);
 extern void resetAllCursors(void);
 // Fresh apply owns cursor visibility through reset, backup and re-registration.
-extern void MCResetAllCursorsWhileHidden(void);
+// Returns whether this reset cleared the applied selection.
+extern BOOL MCResetAllCursorsWhileHidden(void);
 
 NS_ASSUME_NONNULL_END
 
