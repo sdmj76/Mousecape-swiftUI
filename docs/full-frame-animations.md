@@ -8,11 +8,12 @@ original ANI/CUR files; discarded frames cannot be recovered from the cape.
 ## Registration and compatibility
 
 Animations with at most 24 frames retain the existing registration path. The app
-runs the capability test once in the background at launch; the Helper prewarms it
-at launch when the saved cape contains more than 24 frames, and prepares it in the
-background before menu-bar or appearance-driven applies. The settings page and
-long-animation applies reuse the cached per-process result, so the live probe is
-kept off the main thread. The test probes the system interface with 24, 25 and 206
+runs the capability test once in the background at launch and reuses its result
+for settings and registration. The Helper queues one operation at a time in a
+short-lived worker so the resident process does not retain decoded cursor images.
+For a theme with more than 24 frames, the worker probes in the background before
+applying the theme. Each worker needs its own verified registration function.
+The test probes the system interface with 24, 25 and 206
 frames. It reads the probe cursors back and compares frame count, interval,
 geometry and pixels at two resolutions. The probe reuses one non-global,
 never-activated cursor name per frame count (`org.mousecape.verify.24`,
@@ -35,11 +36,15 @@ copy and adjusts its interval. The stored theme retains all its frames. The same
 after the probe passed, instead of dropping that cursor. Settings > Advanced shows
 "High Frame Rate Cursor Support" as supported or not supported (green/red) and
 provides recheck and recheck-and-reapply actions.
-WindowServer plays successfully registered animations; the Helper monitors
-session, display and wake events to reapply the saved theme. When a recoverable
-probe failure (`connection-unavailable` or `readback-failed`) is cached, the
-Helper retries it on startup, after a wake/display event, or before a new
-long-animation apply, and reapplies the saved theme when the retry succeeds.
+
+WindowServer plays registered animations. The Helper monitors session, display
+and wake events and queues a replay of the saved theme. If the startup worker
+encounters a transient probe failure
+(`connection-unavailable` or `readback-failed`), the Helper schedules up to
+three more attempts, waiting three seconds before each one. A successful retry
+applies the current long-animation theme, repeating the full setup if the login
+session still needs backups. An unsupported interface ends the
+retry sequence. Subsequent applies and replays check capability in a new worker.
 
 ### System cursor backups
 
@@ -87,6 +92,11 @@ extra instruction rejects the candidate even if the prefix matches exactly.
 Unwind-only comparisons still require the original length.
 
 ## Validation scope and remaining work
+
+Run `sh tools/helper/run-offline-tests.sh` from the repository root to check the
+catalog, session decisions, retries and worker lifecycle with a temporary theme
+library and simulated registration. Live registration and readback still require
+a macOS login session.
 
 - On 2026-12-21, a standalone probe on an arm64 macOS 14.8.7 (23J520) VM
   registered and read back 24, 25, 60, 120, 206 and 512 frames at requested

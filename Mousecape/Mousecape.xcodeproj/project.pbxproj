@@ -37,6 +37,7 @@
 		DE3661FE2EFAAAB600D94521 /* EditOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661F32EFAAAB600D94521 /* EditOverlayView.swift */; };
 		DE3661FF2EFAAAB600D94521 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661EC2EFAAAB600D94521 /* AppState.swift */; };
 		DE3662002EFAAAB600D94521 /* CursorLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661EE2EFAAAB600D94521 /* CursorLibrary.swift */; };
+		7C010A372F3B000000000002 /* CapeFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C010A372F3B000000000001 /* CapeFile.swift */; };
 		DE3662012EFAAAB600D94521 /* MousecapeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661F92EFAAAB600D94521 /* MousecapeApp.swift */; };
 		DE3662022EFAAAB600D94521 /* CapeContextMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661F12EFAAAB600D94521 /* CapeContextMenu.swift */; };
 		DE3662032EFAAAB600D94521 /* GlassEffectContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661E92EFAAAB600D94521 /* GlassEffectContainer.swift */; };
@@ -196,6 +197,7 @@
 		DE3661EC2EFAAAB600D94521 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		DE3661ED2EFAAAB600D94521 /* Cursor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cursor.swift; sourceTree = "<group>"; };
 		DE3661EE2EFAAAB600D94521 /* CursorLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorLibrary.swift; sourceTree = "<group>"; };
+		7C010A372F3B000000000001 /* CapeFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapeFile.swift; sourceTree = "<group>"; };
 		DE3661F12EFAAAB600D94521 /* CapeContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapeContextMenu.swift; sourceTree = "<group>"; };
 		DE3661F22EFAAAB600D94521 /* CapePreviewPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapePreviewPanel.swift; sourceTree = "<group>"; };
 		DE3661F32EFAAAB600D94521 /* EditOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditOverlayView.swift; sourceTree = "<group>"; };
@@ -403,6 +405,7 @@
 				DE3661EC2EFAAAB600D94521 /* AppState.swift */,
 				DE3661ED2EFAAAB600D94521 /* Cursor.swift */,
 				DE3661EE2EFAAAB600D94521 /* CursorLibrary.swift */,
+				7C010A372F3B000000000001 /* CapeFile.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -878,6 +881,7 @@
 				DE3661FF2EFAAAB600D94521 /* AppState.swift in Sources */,
 				DEAE0DE02F97F741004E36A7 /* EditView.swift in Sources */,
 				DE3662002EFAAAB600D94521 /* CursorLibrary.swift in Sources */,
+				7C010A372F3B000000000002 /* CapeFile.swift in Sources */,
 				DEBC96032F1657A4004E6C07 /* DebugLogger.swift in Sources */,
 				DE3662012EFAAAB600D94521 /* MousecapeApp.swift in Sources */,
 				DE3662022EFAAAB600D94521 /* CapeContextMenu.swift in Sources */,
