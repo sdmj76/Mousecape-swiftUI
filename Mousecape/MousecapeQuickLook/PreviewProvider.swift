@@ -3,15 +3,16 @@ import CoreGraphics
 import Foundation
 import QuickLookUI
 import OSLog
-
-private struct UncheckedSendableWrapper<T>: @unchecked Sendable {
-    let value: T
-    init(_ value: T) { self.value = value }
-}
+import SwiftUI
 
 @MainActor
 final class PreviewViewController: NSViewController, @preconcurrency QLPreviewingController {
-    private struct PreviewPayload {
+    private enum Content: Sendable {
+        case windows(PreviewPayload?)
+        case archive(CapeArchiveQuickLookSupport.Preview?)
+    }
+
+    private struct PreviewPayload: Sendable {
         let frames: [CGImage]
         let frameDuration: TimeInterval
         let width: Int
@@ -24,11 +25,19 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
     private var animationTimer: Timer?
     private var currentFrameIndex = 0
 
-    private func trace(_ message: String) {
-        #if DEBUG
-        NSLog("[MousecapeQuickLook] \(message)")
-        #endif
-        logger.debug("\(message, privacy: .public)")
+    private var requestID: UInt64 = 0
+    private var decodeTask: Task<Void, Never>?
+    private var completion: ((Error?) -> Void)?
+    private var pendingURL: URL?
+    private var isPresented = false
+    private var hostingView: NSView?
+    private var animatedCells: [CapePreviewCell] = []
+    private var windowsInterval: TimeInterval = 0
+
+    isolated deinit {
+        decodeTask?.cancel()
+        animationTimer?.invalidate()
+        completion?(CancellationError())
     }
 
     override func loadView() {
@@ -57,42 +66,113 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
     }
 
     func preparePreviewOfFile(at url: URL, completionHandler handler: @escaping (Error?) -> Void) {
-        trace("preparePreviewOfFile start: \(url.path)")
-        logger.info("Start preview for \(url.lastPathComponent, privacy: .public)")
+        let previous = completion
+        completion = handler
+        decodeTask?.cancel()
         stopAnimation()
-        animationFrames = []
+        animatedCells.removeAll()
+        hostingView?.removeFromSuperview()
+        hostingView = nil
+        animationFrames.removeAll()
         currentFrameIndex = 0
+        imageView.image = nil
+        imageView.isHidden = false
+        preferredContentSize = .zero
+        pendingURL = url
+        startDecode(url)
+        previous?(CancellationError())
+    }
 
-        let sendableHandler = UncheckedSendableWrapper(handler)
-        Task.detached(priority: .userInitiated) {
-            let payload = Self.decodePreviewPayload(for: url)
+    private func startDecode(_ url: URL) {
+        requestID &+= 1
+        let id = requestID
+        let start = ProcessInfo.processInfo.systemUptime
+        decodeTask = Task(priority: .userInitiated) { [weak self] in
+            guard !Task.isCancelled else { return }
+            let content = await Self.decode(url)
+            guard let self, self.requestID == id, !Task.isCancelled else { return }
+            self.decodeTask = nil
+            self.pendingURL = nil
+            self.display(content, url: url)
+            let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+            self.logger.info("Preview prepared in \(ms) ms")
+            let handler = self.completion
+            self.completion = nil
+            handler?(nil)
+        }
+    }
 
-            await MainActor.run { [weak self] in
-                guard let self else {
-                    sendableHandler.value(nil)
-                    return
-                }
+    @concurrent private static func decode(_ url: URL) async -> Content {
+        if CapeArchiveQuickLookSupport.isCapeArchiveFile(url) {
+            return .archive(try? await CapeArchiveQuickLookSupport.shared.preview(at: url))
+        }
+        guard !Task.isCancelled else { return .windows(nil) }
+        return .windows(autoreleasepool { decodePreviewPayload(for: url) })
+    }
 
-                if let payload {
-                    self.trace("parse success: \(payload.width)x\(payload.height), frames=\(payload.frames.count)")
-                    self.logger.info("Parsed cursor: \(payload.width)x\(payload.height), frames=\(payload.frames.count)")
-                    self.animationFrames = payload.frames.map {
-                        NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height))
-                    }
-                    self.imageView.image = self.animationFrames.first
-                    if self.animationFrames.count > 1 {
-                        self.startAnimation(frameDuration: payload.frameDuration)
-                    }
-                } else {
-                    self.trace("parse failed, using fallback")
-                    self.logger.error("Cursor parse failed, using fallback icon")
-                    let fallback = self.fallbackImage(for: url)
-                    self.imageView.image = NSImage(cgImage: fallback, size: NSSize(width: fallback.width, height: fallback.height))
-                }
-
-                self.trace("preview image assigned")
-                sendableHandler.value(nil)
+    private func display(_ content: Content, url: URL) {
+        switch content {
+        case .archive(let preview):
+            preferredContentSize = NSSize(width: 640, height: 520)
+            if let preview {
+                let cells = preview.items.map(CapePreviewCell.init)
+                animatedCells = cells.filter { $0.item.frames.count > 1 }
+                host(CapeArchivePreviewView(preview: preview, cells: cells))
+                logger.info("Archive: \(cells.count) cells, \(self.animatedCells.count) animated, \(preview.skipped) skipped, \(preview.staticFallbacks) static fallbacks, \(preview.bitmapBytes) bitmap bytes")
+            } else {
+                host(ContentUnavailableView("Invalid or unsupported .capez file.", systemImage: "exclamationmark.triangle"))
+                logger.error("Archive invalid or outside preview limits")
             }
+        case .windows(let payload):
+            if let payload {
+                animationFrames = payload.frames.map {
+                    NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height))
+                }
+                imageView.image = animationFrames.first
+                windowsInterval = payload.frameDuration
+                logger.info("Windows cursor: \(payload.width)x\(payload.height), \(payload.frames.count) frames")
+            } else {
+                let fallback = fallbackImage(for: url)
+                imageView.image = NSImage(cgImage: fallback, size: NSSize(width: fallback.width, height: fallback.height))
+            }
+        }
+        startAnimation()
+    }
+
+    private func host<ContentView: View>(_ root: ContentView) {
+        let host = NSHostingView(rootView: root)
+        host.sizingOptions = []
+        host.translatesAutoresizingMaskIntoConstraints = false
+        imageView.isHidden = true
+        view.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            host.topAnchor.constraint(equalTo: view.topAnchor),
+            host.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        hostingView = host
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        isPresented = true
+        if let pendingURL, decodeTask == nil { startDecode(pendingURL) }
+        startAnimation()
+    }
+
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        isPresented = false
+        stopAnimation()
+        if let decodeTask {
+            requestID &+= 1
+            decodeTask.cancel()
+            self.decodeTask = nil
+            // Keep the URL for a possible reappearance without a new prepare call.
+            let handler = completion
+            completion = nil
+            handler?(CancellationError())
         }
     }
 
@@ -102,7 +182,7 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
             parsed = try WindowsCursorParser.parse(fileURL: fileURL)
         } catch {
             let logger = Logger(subsystem: "com.sdmj76.Mousecape.QuickLook", category: "PreviewProvider")
-            logger.error("Cursor parse failed: \(error.localizedDescription, privacy: .public)")
+            logger.error("Windows cursor parse failed")
             return nil
         }
 
@@ -130,6 +210,7 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
         guard frameHeight > 0, frameWidth > 0 else { return [parsed.image] }
 
         for index in 0..<parsed.frameCount {
+            if Task.isCancelled { return [] }
             let y = index * frameHeight
             let rect = CGRect(x: 0, y: y, width: frameWidth, height: frameHeight)
             if let cropped = parsed.image.cropping(to: rect) {
@@ -140,22 +221,40 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
         return frames.isEmpty ? [parsed.image] : frames
     }
 
-    private func startAnimation(frameDuration: TimeInterval) {
-        guard animationFrames.count > 1 else { return }
-        stopAnimation()
-        let interval = max(frameDuration, 1.0 / 60.0)
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.currentFrameIndex = (self.currentFrameIndex + 1) % self.animationFrames.count
-                self.imageView.image = self.animationFrames[self.currentFrameIndex]
+    private func startAnimation() {
+        guard isPresented, animationTimer == nil else { return }
+        let id = requestID
+        let timer: Timer
+        if hostingView != nil {
+            guard let fastest = animatedCells.map({ $0.item.duration }).min() else { return }
+            let fps = view.window?.screen?.maximumFramesPerSecond ?? 60
+            let interval = max(fastest, 1 / Double(fps > 0 ? fps : 60))
+            let start = ProcessInfo.processInfo.systemUptime
+            timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.requestID == id, self.isPresented, self.hostingView != nil else { return }
+                    let elapsed = ProcessInfo.processInfo.systemUptime - start
+                    for cell in self.animatedCells { cell.tick(elapsed) }
+                }
+            }
+        } else {
+            guard animationFrames.count > 1 else { return }
+            timer = Timer(timeInterval: windowsInterval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.requestID == id, self.isPresented, self.hostingView == nil,
+                          self.animationFrames.count > 1 else { return }
+                    self.currentFrameIndex = (self.currentFrameIndex + 1) % self.animationFrames.count
+                    self.imageView.image = self.animationFrames[self.currentFrameIndex]
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
         animationTimer = timer
+        logger.info("Animation started at \(timer.timeInterval) s per tick")
     }
 
     private func stopAnimation() {
+        if animationTimer != nil { logger.info("Animation stopped") }
         animationTimer?.invalidate()
         animationTimer = nil
     }

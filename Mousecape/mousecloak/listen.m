@@ -487,9 +487,10 @@ const char *startSessionMonitorWithReplay(MCSessionReplayHandler replay) {
     MMLog("Session monitor | stage=restore-scale status=%s", scaleRestored ? "success" : "failed");
 
     CFRunLoopAddSource(CFRunLoopGetMain(), rls, kCFRunLoopDefaultMode);
+    // The main run loop retains the source, which in turn retains the store.
+    CFRelease(rls);
+    CFRelease(store);
     MMLog("Session monitor | stage=attach-run-loop-source status=ready");
 
-    // Intentionally not releasing store/rls — they must stay alive
-    // for the lifetime of the app to keep the session monitor active.
     return displayStatus == kCGErrorSuccess ? "ready" : "display-subscription-failed";
 }

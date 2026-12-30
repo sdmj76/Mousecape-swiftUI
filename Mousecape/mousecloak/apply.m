@@ -547,7 +547,7 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
         NSNumber *version = dictionary[MCCursorDictionaryCapeVersionKey];
         // Absent key (older cape) → animate (default YES)
         NSNumber *animateNum = dictionary[MCCapeDictionaryAnimateKey];
-        BOOL animateOnApply = animateNum ? animateNum.boolValue : YES;
+        BOOL animateOnApply = animateNum == nil || animateNum.boolValue;
 
         MMLog("========================================");
         MMLog("=== APPLYING CAPE (%s) ===", isReapply ? "REAPPLY" : "FRESH");

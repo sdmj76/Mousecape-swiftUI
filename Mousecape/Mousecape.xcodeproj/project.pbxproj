@@ -56,6 +56,15 @@
 		DE53D4032F3B398800011C1F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DE53D4022F3B398800011C1F /* Localizable.xcstrings */; };
 		DE654C422F0A6DB40025E5A0 /* WindowsINFParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE654C412F0A6DB40025E5A0 /* WindowsINFParser.swift */; };
 		DE6B14B42F0512EE00742257 /* WindowsCursorParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE6B14B32F0512EE00742257 /* WindowsCursorParser.swift */; };
+		DE901B962FE249FC00D501C3 /* CapeArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE901B952FE249FC00D501C3 /* CapeArchive.swift */; };
+		EC0A55080000000000000001 /* CapeArchive+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0A55070000000000000001 /* CapeArchive+App.swift */; };
+		EC0A55080000000000000002 /* AppEnums.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661EB2EFAAAB600D94521 /* AppEnums.swift */; };
+		EC0A55080000000000000003 /* CapeArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE901B952FE249FC00D501C3 /* CapeArchive.swift */; };
+		EC0A55080000000000000004 /* CapeArchiveQuickLookSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0A55070000000000000002 /* CapeArchiveQuickLookSupport.swift */; };
+		EC0A55080000000000000005 /* AppEnums.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661EB2EFAAAB600D94521 /* AppEnums.swift */; };
+		EC0A55080000000000000006 /* CapeArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE901B952FE249FC00D501C3 /* CapeArchive.swift */; };
+		EC0A55080000000000000007 /* CapeArchiveQuickLookSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0A55070000000000000002 /* CapeArchiveQuickLookSupport.swift */; };
+		EC0A55080000000000000008 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DE53D4022F3B398800011C1F /* Localizable.xcstrings */; };
 		DEAB0D642F39ADB000DB9EB0 /* CursorImageScaler.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEAB0D632F39ADB000DB9EB0 /* CursorImageScaler.swift */; };
 		DEAE0DE02F97F741004E36A7 /* EditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEAE0DDF2F97F741004E36A7 /* EditView.swift */; };
 		DEBC96002F16577D004E6C07 /* MCLogger.m in Sources */ = {isa = PBXBuildFile; fileRef = DEBC95FF2F16577D004E6C07 /* MCLogger.m */; };
@@ -203,6 +212,9 @@
 		DE53D4022F3B398800011C1F /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		DE654C412F0A6DB40025E5A0 /* WindowsINFParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsINFParser.swift; sourceTree = "<group>"; };
 		DE6B14B32F0512EE00742257 /* WindowsCursorParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsCursorParser.swift; sourceTree = "<group>"; };
+		DE901B952FE249FC00D501C3 /* CapeArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapeArchive.swift; sourceTree = "<group>"; };
+		EC0A55070000000000000001 /* CapeArchive+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CapeArchive+App.swift"; sourceTree = "<group>"; };
+		EC0A55070000000000000002 /* CapeArchiveQuickLookSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CapeArchiveQuickLookSupport.swift"; sourceTree = "<group>"; };
 		DEAB0D632F39ADB000DB9EB0 /* CursorImageScaler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorImageScaler.swift; sourceTree = "<group>"; };
 		DEAE0DDF2F97F741004E36A7 /* EditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditView.swift; sourceTree = "<group>"; };
 		DEBC95FE2F16577D004E6C07 /* MCLogger.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MCLogger.h; sourceTree = "<group>"; };
@@ -431,6 +443,9 @@
 			isa = PBXGroup;
 			children = (
 				DE27927C2F61D93200CCEBD3 /* UserPreferences.swift */,
+				DE901B952FE249FC00D501C3 /* CapeArchive.swift */,
+				EC0A55070000000000000001 /* CapeArchive+App.swift */,
+				EC0A55070000000000000002 /* CapeArchiveQuickLookSupport.swift */,
 				DEAB0D632F39ADB000DB9EB0 /* CursorImageScaler.swift */,
 				DEBC96022F1657A4004E6C07 /* DebugLogger.swift */,
 				DE654C412F0A6DB40025E5A0 /* WindowsINFParser.swift */,
@@ -773,6 +788,7 @@
 		AA10000A4000000000000001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
+				EC0A55080000000000000008 /* Localizable.xcstrings in Resources */,
 			);
 		};
 		AB20000A4000000000000001 /* Resources */ = {
@@ -803,12 +819,18 @@
 			isa = PBXSourcesBuildPhase;
 			files = (
 				AA1000024000000000000001 /* WindowsCursorParser.swift in Sources */,
+				EC0A55080000000000000002 /* AppEnums.swift in Sources */,
+				EC0A55080000000000000003 /* CapeArchive.swift in Sources */,
+				EC0A55080000000000000004 /* CapeArchiveQuickLookSupport.swift in Sources */,
 			);
 		};
 		AB20000B4000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
 				AB2000024000000000000001 /* WindowsCursorParser.swift in Sources */,
+				EC0A55080000000000000005 /* AppEnums.swift in Sources */,
+				EC0A55080000000000000006 /* CapeArchive.swift in Sources */,
+				EC0A55080000000000000007 /* CapeArchiveQuickLookSupport.swift in Sources */,
 			);
 		};
 		DE2E17262F5B290000055E78 /* Sources */ = {
@@ -835,6 +857,8 @@
 				FAEE653318A047E8003AA182 /* MCCursorLibrary.m in Sources */,
 				FAEE652F18A047E8003AA182 /* MCLibraryController.m in Sources */,
 				FAAEF94E189EFC9300145DF8 /* create.m in Sources */,
+				DE901B962FE249FC00D501C3 /* CapeArchive.swift in Sources */,
+				EC0A55080000000000000001 /* CapeArchive+App.swift in Sources */,
 				DEAB0D642F39ADB000DB9EB0 /* CursorImageScaler.swift in Sources */,
 				DED4B7D62F39BD5800CAFCCE /* CapeInfoView.swift in Sources */,
 				DED4B7D82F39BD5800CAFCCE /* AddCursorSheet.swift in Sources */,
@@ -1188,6 +1212,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				LM_SKIP_METADATA_EXTRACTION = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1243,6 +1268,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				LM_SKIP_METADATA_EXTRACTION = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				SDKROOT = macosx;
