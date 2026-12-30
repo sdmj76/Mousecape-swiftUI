@@ -120,7 +120,7 @@ class CursorState: ObservableObject {
     func applyCape(_ cape: MenuBarCape) {
         AppearanceCapeSwitcher.shared.cancelPendingApply()
         applyingCapeIdentifier = cape.identifier
-        updateAutomaticAppearanceBinding(for: cape)
+        let requestedDark = isSystemDarkAppearance
         applyToken += 1
         let token = applyToken
 
@@ -129,6 +129,9 @@ class CursorState: ObservableObject {
         }) { [weak self] result in
             guard let self, self.applyToken == token else { return }
             self.applyingCapeIdentifier = nil
+            if result == .success, requestedDark == self.isSystemDarkAppearance, MCWorkerSelection() == cape.identifier {
+                self.updateAutomaticAppearanceBinding(for: cape)
+            }
             if result == .failed {
                 debugLog("Failed to apply cape from menu bar: \(cape.identifier)")
             }

@@ -63,7 +63,9 @@ struct CapeArchivePreviewView: View {
                 }
             }
             Divider()
-            Group {
+            VStack(alignment: .leading, spacing: 4) {
+                if preview.skipped > 0 { Text("Some cursors could not be previewed.") }
+                if preview.staticFallbacks > 0 { Text("Some animations are shown as still images.") }
                 let count = cells.count
                 if preview.grouped {
                     Text("Cursor groups (\(count))")

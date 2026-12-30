@@ -71,6 +71,12 @@ NSURL *MCSessionBackupDirectory(void) {
     }
 }
 
+NSString *MCExplicitResetToken(void) {
+    CFPreferencesSynchronize((__bridge CFStringRef)kMCDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    id token = MCDefault(@"MCExplicitResetToken");
+    return [token isKindOfClass:NSString.class] ? token : nil;
+}
+
 BOOL MCLoginSessionNeedsSetup(void) {
     NSString *current = MCLoginSessionIdentifier();
     if (current.length == 0) {
@@ -112,7 +118,8 @@ NSString *appliedCapePathForUser(NSString *user) {
     NSString *ident = MCDefault(@"MCAppliedCursor");
 
     // Validate identifier - remove any path traversal attempts
-    if (ident && ([ident containsString:@"/"] || [ident containsString:@".."])) {
+    if (ident && (![ident isKindOfClass:NSString.class] || [ident containsString:@"/"] ||
+                  [ident containsString:@".."] || [ident hasPrefix:@"."])) {
         MMLog(BOLD RED "Invalid cape identifier" RESET);
         return nil;
     }
@@ -307,7 +314,7 @@ static void reapplyForConsoleUserChange(NSString *user) {
     }
 
     NSString *session = MCLoginSessionIdentifier();
-    BOOL newSession = MCLoginSessionNeedsSetup();
+    BOOL newSession = MCLoginSessionNeedsSetup() || !MCSystemBackupExists();
     if (!newSession) {
         if (session.length == 0) {
             MMLog("Session backup | trigger=console-user-change status=skipped reason=no-session-identifier");
@@ -320,13 +327,11 @@ static void reapplyForConsoleUserChange(NSString *user) {
 
     dispatch_async(dispatch_get_main_queue(), ^{
         MMLog("Session backup | trigger=console-user-change session=%s status=begin", session.UTF8String);
-        if (!backupAllCursors()) return;
-        BOOL backupExists = MCSystemBackupExists();
-        if (backupExists) {
-            MCMarkLoginSessionHandled();
-        } else {
-            MMLog("Session backup | trigger=console-user-change session=%s status=missing", session.UTF8String);
+        if (!backupAllCursors() || !MCSystemBackupExists()) {
+            MMLog("Session backup | trigger=console-user-change session=%s status=missing-abort", session.UTF8String);
+            return;
         }
+        MCMarkLoginSessionHandled();
         reapplySavedCape("console-user-change", user);
     });
 }

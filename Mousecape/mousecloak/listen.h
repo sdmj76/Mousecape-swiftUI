@@ -22,6 +22,7 @@ extern const char *startSessionMonitor(void);
 /// Only a console switch supplies a username and requires a backup check.
 typedef void (^MCSessionReplayHandler)(NSString *trigger, NSString * _Nullable consoleUser);
 extern const char *startSessionMonitorWithReplay(MCSessionReplayHandler _Nullable replay);
+extern NSString * _Nullable MCExplicitResetToken(void);
 extern BOOL MCLoginSessionNeedsSetup(void);
 extern void MCMarkLoginSessionHandled(void);
 extern BOOL MCSystemBackupExists(void);

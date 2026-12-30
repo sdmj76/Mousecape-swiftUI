@@ -42,8 +42,9 @@ and wake events and queues a replay of the saved theme. If the startup worker
 encounters a transient probe failure
 (`connection-unavailable` or `readback-failed`), the Helper schedules up to
 three more attempts, waiting three seconds before each one. A successful retry
-applies the current long-animation theme, repeating the full setup if the login
-session still needs backups. An unsupported interface ends the
+retains the startup target across the internal reset of a fresh apply. A new
+selection or an explicit reset cancels that retry. On console switches, the
+worker also checks for missing system backups even in an initialized session. An unsupported interface ends the
 retry sequence. Subsequent applies and replays check capability in a new worker.
 
 ### System cursor backups
@@ -70,13 +71,17 @@ Address relocations may differ while the normalized function structures match.
 All three functions and their named call targets must match before the existing
 24/25/206-frame live registration/readback test enables longer animations.
 
-Individual function extents come from Mach-O LC_FUNCTION_STARTS when available,
-with unwind metadata used only when that table is unavailable. This handles
+Both exact and structural legacy matches require the expected symbol and
+verified function boundaries. Individual extents come from Mach-O
+LC_FUNCTION_STARTS. Only an absent table permits the unwind fallback. A
+malformed or unreadable table invalidates the match. This handles
 compact-unwind ranges that cover adjacent functions on both systems. Compatible
 builds can use the legacy family without adding each build number. A different
 instruction structure still needs a reviewed layout and otherwise uses the
-existing 24-frame compatibility fallback. The Debug IPC report can anchor
-SkyLight through the legacy entry when SLSRegisterCursorWithImages2 is absent.
+existing 24-frame compatibility fallback. The Debug IPC report and the schema 4 diagnostic probe check both
+Images2 and Images entry points when available. The apply summary counts
+successful long animations using native registration and those that actually
+used the 24-frame fallback, including retries after a failed native call.
 
 The Sonoma reference has an 800-byte entry and a 236-byte connection function.
 The Sequoia reference has an 804-byte entry and a 264-byte connection function.

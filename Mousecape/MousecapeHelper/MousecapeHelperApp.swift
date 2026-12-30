@@ -54,7 +54,7 @@ final class AppearanceCapeSwitcher: NSObject {
         case dark
     }
 
-    private struct Configuration {
+    private struct Configuration: Equatable {
         let isEnabled: Bool
         let lightIdentifier: String?
         let darkIdentifier: String?
@@ -133,46 +133,23 @@ final class AppearanceCapeSwitcher: NSObject {
             return
         }
 
-        guard let target = resolvedTarget(from: configuration, for: currentAppearanceSlot) else {
-            debugLog("Appearance cape switcher skipped (\(reason)): no configured cape is available")
-            return
-        }
-
-        let currentIdentifier = readString(forKey: "MCAppliedCursor")
-        guard currentIdentifier != target else {
-            debugLog("Appearance cape switcher skipped (\(reason)): \(target) is already applied")
-            return
-        }
-
+        let slot = currentAppearanceSlot
+        let choices = slot == .dark
+            ? [configuration.darkIdentifier, configuration.lightIdentifier]
+            : [configuration.lightIdentifier, configuration.darkIdentifier]
         applyToken += 1
         let token = applyToken
-        CursorWorkQueue.shared.enqueue(.appearance(identifier: target), isCurrent: { [weak self] in
-            guard let self, self.applyToken == token else { return false }
-            let latest = self.readConfiguration()
-            return latest.isEnabled &&
-                self.resolvedTarget(from: latest, for: self.currentAppearanceSlot) == target &&
-                self.readString(forKey: "MCAppliedCursor") != target
-        }) { result in
-            debugLog("Appearance cape switcher | target=\(target) reason=\(reason) result=\(result)")
+        Task { [weak self] in
+            let candidate = await Task.detached { CapeMetadata.preferredIdentifier(choices) }.value
+            guard let self, self.applyToken == token, let target = candidate else { return }
+            CursorWorkQueue.shared.enqueue(.appearance(identifier: target), isCurrent: { [weak self] in
+                guard let self, self.applyToken == token else { return false }
+                return self.readConfiguration() == configuration && self.currentAppearanceSlot == slot &&
+                    self.readString(forKey: "MCAppliedCursor") != target
+            }) { result in
+                debugLog("Appearance cape switcher | target=\(target) reason=\(reason) result=\(result)")
+            }
         }
-    }
-
-    private func resolvedTarget(from configuration: Configuration, for slot: AppearanceSlot) -> String? {
-        let primaryIdentifier = slot == .dark ? configuration.darkIdentifier : configuration.lightIdentifier
-        if let target = targetCape(for: primaryIdentifier) {
-            return target
-        }
-
-        let fallbackIdentifier = slot == .dark ? configuration.lightIdentifier : configuration.darkIdentifier
-        return targetCape(for: fallbackIdentifier)
-    }
-
-    private func targetCape(for identifier: String?) -> String? {
-        guard let identifier, !identifier.contains(".."),
-              let url = CapeMetadata.url(for: identifier),
-              FileManager.default.fileExists(atPath: url.path)
-        else { return nil }
-        return identifier
     }
 
     private var currentAppearanceSlot: AppearanceSlot {
@@ -281,25 +258,55 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 let operation = consoleUser.map { CursorOperation.console(user: $0) } ?? .replay
                 debugLog("Session apply | trigger=\(trigger) stage=queued")
-                CursorWorkQueue.shared.enqueue(operation)
+                let generation = CursorWorkQueue.shared.selectionGeneration
+                CursorWorkQueue.shared.enqueue(operation, completion: { result in
+                    if let consoleUser, result == .failed, !MCSystemBackupExists() {
+                        Self.scheduleConsoleRetry(user: consoleUser, generation: generation, attempts: 3)
+                    }
+                })
             }
         })
         debugLog("Helper startup | session_monitor=\(sessionMonitorStatus)")
 
-        CursorWorkQueue.shared.enqueue(.startup, completion: { [weak self] result in
+        let generation = CursorWorkQueue.shared.selectionGeneration
+        let selection = MCWorkerSelection()
+        let resetToken = MCExplicitResetToken()
+        let startup = CursorOperation.startup(identifier: selection, resetToken: resetToken)
+        CursorWorkQueue.shared.enqueue(startup, isCurrent: {
+            CursorWorkQueue.shared.selectionGeneration == generation && startup.stillCurrent(MCWorkerSelection())
+        }, completion: { [weak self] result in
             AppearanceCapeSwitcher.shared.start()
-            if result == .retryIPC { self?.scheduleRecovery(attempts: 3) }
+            if result == .retryIPC, let selection {
+                self?.scheduleRecovery(.retry(identifier: selection, resetToken: resetToken), generation: generation, attempts: 3)
+            }
         })
+    }
+
+    // Console switches can momentarily lack a readable system cursor for backup.
+    private static func scheduleConsoleRetry(user: String, generation: UInt, attempts: Int) {
+        guard attempts > 0 else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            CursorWorkQueue.shared.enqueue(.console(user: user), isCurrent: {
+                CursorWorkQueue.shared.selectionGeneration == generation
+            }, completion: { result in
+                if result == .failed, !MCSystemBackupExists() {
+                    Self.scheduleConsoleRetry(user: user, generation: generation, attempts: attempts - 1)
+                }
+            })
+        }
     }
 
     // An early login may have no usable WindowServer connection. Each retry
     // probes in its own process and replays only after a verified result.
-    private func scheduleRecovery(attempts: Int) {
+    private func scheduleRecovery(_ retry: CursorOperation, generation: UInt, attempts: Int) {
         guard attempts > 0 else { return }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 3_000_000_000)
-            CursorWorkQueue.shared.enqueue(.retry, completion: { result in
-                if result == .retryIPC { self?.scheduleRecovery(attempts: attempts - 1) }
+            CursorWorkQueue.shared.enqueue(retry, isCurrent: {
+                CursorWorkQueue.shared.selectionGeneration == generation && retry.stillCurrent(MCWorkerSelection())
+            }, completion: { result in
+                if result == .retryIPC { self?.scheduleRecovery(retry, generation: generation, attempts: attempts - 1) }
             })
         }
     }

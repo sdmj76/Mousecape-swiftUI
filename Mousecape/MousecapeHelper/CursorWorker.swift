@@ -9,13 +9,34 @@ import Darwin
 /// Private operations for the Helper's own executable. Never accept a path
 /// from the command line. Resolve the selection inside the worker at execution.
 nonisolated enum CursorOperation: Codable, Equatable, Sendable {
-    case startup
+    case startup(identifier: String?, resetToken: String?)
     case replay
     case console(user: String)
-    case retry
+    case retry(identifier: String, resetToken: String?)
     case select(identifier: String)
     case appearance(identifier: String)
     case reset
+
+    var isStartup: Bool {
+        if case .startup = self { return true }
+        return false
+    }
+
+    var isRetry: Bool {
+        if case .retry = self { return true }
+        return false
+    }
+
+    @MainActor func stillCurrent(_ selection: String?) -> Bool {
+        switch self {
+        case .startup(let identifier, let token):
+            return selection == identifier && MCExplicitResetToken() == token
+        case .retry(let identifier, let token):
+            return (selection == nil || selection == identifier) && MCExplicitResetToken() == token
+        default:
+            return true
+        }
+    }
 }
 
 nonisolated enum CursorResult: Int32, Sendable {
@@ -66,7 +87,11 @@ enum CursorWorker {
             return CapeMetadata.url(for: identifier)
         case .console(let user):
             return appliedCapePathForUser(user).map { URL(fileURLWithPath: $0) }
-        case .startup, .replay, .retry:
+        case .retry(let identifier, _):
+            return CapeMetadata.url(for: identifier)
+        case .startup(let identifier, _):
+            return identifier.flatMap(CapeMetadata.url(for:))
+        case .replay:
             return appliedCapePathForUser(NSUserName()).map { URL(fileURLWithPath: $0) }
         case .reset:
             return nil
@@ -82,11 +107,12 @@ enum CursorWorker {
             return MCWorkerSelection() == nil ? .success : .failed
         }
 
-        let firstLogin = (operation == .startup || operation == .retry) && MCLoginSessionNeedsSetup()
+        guard operation.stillCurrent(selection) else { return .skipped }
+        let firstLogin = (operation.isStartup || operation.isRetry) && MCLoginSessionNeedsSetup()
         guard let url = capeURL(for: operation) else {
             // Even an empty first login must not cause a later restart to reset
             // a theme the user has since applied.
-            if operation == .startup && firstLogin && mayCommit() && MCWorkerSelection() == selection {
+            if operation.isStartup && firstLogin && mayCommit() && operation.stillCurrent(MCWorkerSelection()) {
                 MCMarkLoginSessionHandled()
             }
             return .skipped
@@ -101,13 +127,13 @@ enum CursorWorker {
         let needsIPC = (try? CapeMetadata.containsLongAnimation(in: data)) ?? true
         let status = needsIPC ? MCWorkerPrepareIPC() : "not-needed"
         let transient = status == "connection-unavailable" || status == "readback-failed"
-        if operation == .retry && !status.hasPrefix("verified-") {
+        if operation.isRetry && !status.hasPrefix("verified-") {
             return transient ? .retryIPC : .skipped
         }
 
         // A menu/reset, appearance change or another application can supersede
         // the target while the live probe is running.
-        guard mayCommit(), MCWorkerSelection() == selection else { return .skipped }
+        guard mayCommit(), MCWorkerSelection() == selection, operation.stillCurrent(selection) else { return .skipped }
 
         let reapply: Bool
         switch operation {
@@ -121,9 +147,9 @@ enum CursorWorker {
             // A verified retry must then run the full setup before applying.
             reapply = !firstLogin
         case .console:
-            if MCLoginSessionNeedsSetup() {
-                guard backupAllCursors() else { return .failed }
-                if MCSystemBackupExists() { MCMarkLoginSessionHandled() }
+            if MCLoginSessionNeedsSetup() || !MCSystemBackupExists() {
+                guard backupAllCursors(), MCSystemBackupExists() else { return .failed }
+                MCMarkLoginSessionHandled()
             }
             reapply = true
         case .replay:
@@ -139,7 +165,7 @@ enum CursorWorker {
         }
         debugLog("Worker apply | operation=\(operation) ipc=\(status) mode=\(reapply ? "reapply" : "fresh") success=\(success)")
         // With no WindowServer connection even the 24-frame copy may fail.
-        if operation == .startup && transient { return .retryIPC }
+        if operation.isStartup && transient { return .retryIPC }
         return success ? .success : .failed
     }
 }

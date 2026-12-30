@@ -2,6 +2,8 @@
 
 #if defined(__arm64__)
 #import "../NativeCursorProfiles.h"
+#import "../NativeCursorFunctionStarts.h"
+#include <libunwind.h>
 #import <CommonCrypto/CommonDigest.h>
 #include <dlfcn.h>
 #include <mach/mach.h>
@@ -26,6 +28,7 @@ static BOOL spanMatches(NSDictionary *function, const NativeCursorProfile *p, si
     NSString *address = function[@"address"];
     size_t extent = [function[@"byteCount"] unsignedIntegerValue];
     if (!address || extent < expected || extent - expected > 12) return NO;
+    if ([function[@"boundary"] isEqual:@"unwind"]) return extent == expected;
     uint64_t start = strtoull(address.UTF8String, NULL, 0);
     if (!start || start > UINT64_MAX - extent) return NO;
     NSData *tail = extent > expected ? readMemory(start + expected, extent - expected) : nil;
@@ -117,7 +120,11 @@ static int capture(NSString *out, void *sky, void *cg) {
     struct mach_header_64 h; memcpy(&h,headerData.bytes,sizeof h);
     if (h.magic!=MH_MAGIC_64 || h.sizeofcmds>4*1024*1024) return 3;
     NSData *commands=readMemory(skyBase+sizeof h,h.sizeofcmds); if(!commands) return 3;
-    uint64_t textVM=0, linkVM=0, linkOff=0; uint32_t startsOff=0, startsSize=0;
+    NativeCursorFunctionStartsLocation location;
+    BOOL hasStarts = NativeCursorFindFunctionStarts(headerData.bytes, headerData.length,
+        commands.bytes, commands.length, skyBase, &location);
+    if (!hasStarts && !location.absent) return 3;
+    uint64_t textVM=0;
     NSString *uuid=@"unknown"; NSMutableArray *execVM=[NSMutableArray new];
     size_t cursor=0;
     for(uint32_t i=0;i<h.ncmds;i++) {
@@ -127,10 +134,7 @@ static int capture(NSString *out, void *sky, void *cg) {
         if(lc->cmd==LC_SEGMENT_64 && lc->cmdsize>=sizeof(struct segment_command_64)) {
             const struct segment_command_64 *s=(const void *)lc;
             if(!strncmp(s->segname,"__TEXT",16)) textVM=s->vmaddr;
-            if(!strncmp(s->segname,"__LINKEDIT",16)) {linkVM=s->vmaddr; linkOff=s->fileoff;}
             if(s->initprot & VM_PROT_EXECUTE) [execVM addObject:@[@(s->vmaddr),@(s->vmsize)]];
-        } else if(lc->cmd==LC_FUNCTION_STARTS && lc->cmdsize>=sizeof(struct linkedit_data_command)) {
-            const struct linkedit_data_command *s=(const void *)lc; startsOff=s->dataoff; startsSize=s->datasize;
         } else if(lc->cmd==LC_UUID && lc->cmdsize>=sizeof(struct uuid_command)) {
             uuid=[[NSUUID alloc] initWithUUIDBytes:((const struct uuid_command *)lc)->uuid].UUIDString;
         }
@@ -138,15 +142,18 @@ static int capture(NSString *out, void *sky, void *cg) {
     }
     uint64_t slide=skyBase-textVM;
     NSMutableArray<NSNumber *> *starts=[NSMutableArray new];
-    NSData *startData=linkVM && startsSize ? readMemory(linkVM+slide-linkOff+startsOff,startsSize):nil;
-    if(startData) {
-        const uint8_t *b=startData.bytes; size_t i=0; uint64_t address=skyBase;
-        while(i<startData.length) {
-            uint64_t delta=0; unsigned shift=0; BOOL valid=NO;
-            while(i<startData.length && shift<64) {uint8_t v=b[i++]; if(shift==63 && (v&0x7e)) break;
-                delta|=(uint64_t)(v&127)<<shift; if(!(v&128)){valid=YES;break;} shift+=7;}
-            if(!valid || !delta || address+delta<address) break;
-            address+=delta; [starts addObject:@(address)];
+    if (hasStarts) {
+        NSData *startData = readMemory(location.address, location.length);
+        if (!startData) return 3;
+        size_t offset = 0;
+        uint64_t address = skyBase;
+        while (offset < startData.length) {
+            uint64_t delta = 0;
+            if (!NativeCursorReadFunctionDelta(startData.bytes, startData.length, &offset, &delta) ||
+                delta > UINT64_MAX - address) return 3;
+            if (!delta) break;
+            address += delta;
+            [starts addObject:@(address)];
         }
     }
     uint64_t (^executableEnd)(uint64_t)=^uint64_t(uint64_t a) {
@@ -177,11 +184,24 @@ static int capture(NSString *out, void *sky, void *cg) {
         uint64_t segmentEnd=executableEnd(addr); if(!segmentEnd)continue;
         NSUInteger index=[starts indexOfObject:@(addr)]; BOOL exact=index!=NSNotFound && index+1<starts.count;
         uint64_t end=exact ? starts[index+1].unsignedLongLongValue : MIN(addr+2048,segmentEnd);
-        end=MIN(end,segmentEnd); BOOL capped=end-addr>16384; end=MIN(end,addr+16384);
+        NSString *boundary = exact ? @"LC_FUNCTION_STARTS" : @"bounded-window";
+        if (location.absent) {
+            unw_context_t context;
+            unw_cursor_t unwind;
+            unw_proc_info_t bounds;
+            if (!unw_getcontext(&context) && !unw_init_local(&unwind, &context) &&
+                !unw_set_reg(&unwind, UNW_REG_IP, addr + 4) && !unw_get_proc_info(&unwind, &bounds) &&
+                bounds.start_ip == addr && bounds.end_ip > addr && bounds.end_ip <= segmentEnd) {
+                end = bounds.end_ip;
+                boundary = @"unwind";
+            }
+        }
+        BOOL capped=end>segmentEnd || end-addr>16384;
+        end=MIN(MIN(end,segmentEnd),addr+16384);
         NSData *bytes=readMemory(addr,(size_t)(end-addr)); if(!bytes)continue;
         NSDictionary *si=symbol(addr); NSString *name=si[@"nearestSymbol"] ?: @"";
         NSMutableArray *calls=[NSMutableArray new],*hints=[NSMutableArray new];
-        [listing appendFormat:@"FUNCTION %@ +%@ (%@) depth=%lu boundary=%@ bytes=%lu sha256=%@\n",name,si[@"symbolDelta"],hex(addr),(unsigned long)depth,exact?@"LC_FUNCTION_STARTS":@"bounded window, NOT proven function",(unsigned long)bytes.length,digest(bytes)];
+        [listing appendFormat:@"FUNCTION %@ +%@ (%@) depth=%lu boundary=%@ bytes=%lu sha256=%@\n",name,si[@"symbolDelta"],hex(addr),(unsigned long)depth,boundary,(unsigned long)bytes.length,digest(bytes)];
         for(size_t off=0;off+4<=bytes.length;off+=4) {
             uint32_t w;memcpy(&w,(const uint8_t *)bytes.bytes+off,4); uint64_t pc=addr+off;
             char asmText[512]={0}; if(dc)dis(dc,(uint8_t *)bytes.bytes+off,4,pc,asmText,sizeof asmText);
@@ -220,7 +240,7 @@ static int capture(NSString *out, void *sky, void *cg) {
             [listing appendFormat:@"  +%04zx %@ %08x %-48s%@\n",off,hex(pc),w,asmText,annotation];
         }
         NSMutableDictionary *f=[si mutableCopy]; f[@"depth"]=@(depth);f[@"byteCount"]=@(bytes.length);f[@"sha256"]=digest(bytes);
-        f[@"boundary"]=exact?@"LC_FUNCTION_STARTS":@"bounded-window";f[@"capped"]=@(capped);f[@"calls"]=calls;f[@"hints"]=hints;
+        f[@"boundary"]=boundary;f[@"capped"]=@(capped);f[@"calls"]=calls;f[@"hints"]=hints;
         [functions addObject:f]; if(hints.count)[candidates addObject:f];
         [listing appendString:@"\n"];
     }
@@ -228,27 +248,27 @@ static int capture(NSString *out, void *sky, void *cg) {
     // of ASLR but cannot establish the implementation or service protocol.
     NSMutableDictionary *byName = [NSMutableDictionary new];
     for (NSDictionary *function in functions) {
-        if ([function[@"boundary"] isEqual:@"LC_FUNCTION_STARTS"] &&
+        if (([function[@"boundary"] isEqual:@"LC_FUNCTION_STARTS"] || [function[@"boundary"] isEqual:@"unwind"]) &&
             [function[@"symbolDelta"] isEqual:@"0x0"] && ![function[@"capped"] boolValue]) {
             byName[function[@"nearestSymbol"]] = function;
         }
     }
-    NSDictionary *entryFunction = byName[@"SLSRegisterCursorWithImages2"] ?: byName[@"SLSRegisterCursorWithImages"];
     NSDictionary *portFunction = byName[@"CGSGetConnectionPortById"];
     NSDictionary *ipcFunction = byName[@"_CGSRegisterCursorImages"];
-    NSMutableDictionary *sites = [NSMutableDictionary new];
-    for (NSDictionary *call in entryFunction[@"calls"]) {
-        NSString *name = call[@"nearestSymbol"];
-        if (name && [call[@"kind"] isEqual:@"BL"] && [call[@"symbolDelta"] isEqual:@"0x0"] &&
-            [call[@"address"] isEqual:byName[name][@"address"]]) sites[name] = call[@"siteOffset"];
-    }
     NSString *layout = @"unrecognized";
     NSMutableArray<NSString *> *references = [NSMutableArray new];
     for (size_t i = 0; i < sizeof nativeCursorProfiles / sizeof nativeCursorProfiles[0]; ++i) {
         const NativeCursorProfile *p = &nativeCursorProfiles[i];
-        if ([entryFunction[@"nearestSymbol"] isEqual:@(p->entryName)] &&
-            [sites[@"CGSGetConnectionPortById"] isEqual:hex(p->connectionOffset)] &&
-            [sites[@"_CGSRegisterCursorImages"] isEqual:hex(p->ipcOffset)] &&
+        NSDictionary *entryFunction = byName[@(p->entryName)];
+        BOOL portSite = NO, ipcSite = NO;
+        for (NSDictionary *call in entryFunction[@"calls"]) {
+            NSString *name = call[@"nearestSymbol"];
+            if (!name || ![call[@"kind"] isEqual:@"BL"] || ![call[@"symbolDelta"] isEqual:@"0x0"] ||
+                ![call[@"address"] isEqual:byName[name][@"address"]]) continue;
+            portSite |= [name isEqual:@"CGSGetConnectionPortById"] && [call[@"siteOffset"] isEqual:hex(p->connectionOffset)];
+            ipcSite |= [name isEqual:@"_CGSRegisterCursorImages"] && [call[@"siteOffset"] isEqual:hex(p->ipcOffset)];
+        }
+        if (portSite && ipcSite &&
             spanMatches(entryFunction, p, p->entryLength) &&
             spanMatches(portFunction, p, p->connectionLength) &&
             spanMatches(ipcFunction, p, p->ipcLength)) {

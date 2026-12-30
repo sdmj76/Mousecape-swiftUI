@@ -7,6 +7,7 @@
 #if defined(__arm64__)
 #include "NativeCursorProfiles.h"
 #include <libunwind.h>
+#include <dlfcn.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <stdint.h>
@@ -20,10 +21,20 @@ static void printEntryComparison(void *symbol, const char *entryName) {
         puts("entry_comparison=unavailable reason=missing-symbol");
         return;
     }
+    Dl_info info;
+    if (!dladdr(symbol, &info) || info.dli_saddr != symbol || !info.dli_sname || strcmp(info.dli_sname, entryName)) {
+        puts("entry_comparison=unavailable reason=symbol-mismatch");
+        return;
+    }
     uintptr_t start = (uintptr_t)symbol;
     size_t length = 0;
     const char *boundary = "function-starts";
-    if (!NativeCursorFunctionLength(symbol, &length)) {
+    BOOL absent = NO;
+    if (!NativeCursorFunctionBounds(symbol, &length, &absent)) {
+        if (!absent) {
+            puts("entry_comparison=unavailable reason=invalid-function-starts");
+            return;
+        }
         boundary = "unwind";
         unw_context_t context;
         unw_cursor_t cursor;

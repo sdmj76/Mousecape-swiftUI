@@ -130,7 +130,7 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 
 每个光标最多保存 **512 帧**。导入更长的动画时，Mousecape 会均匀选取 512 帧，保持循环时长。
 
-超过 24 帧的动画目前可在运行 **macOS 15 或更高版本**且通过检测的 **Apple Silicon（ARM）Mac** 上完整播放。Intel Mac 暂未测试。可在 **设置 > 高级 > 高帧率光标支持** 查看自动检测结果。
+在运行 **macOS 14 Sonoma 或更高版本**的 **Apple Silicon Mac** 上，Mousecape 通过注册和回读检测后即可播放超过 24 帧的动画。我们在 arm64 的 Sonoma 14.8.7（23J520）虚拟机上验证了最多 512 帧的注册、帧数和间隔。实际显示帧率及其他 Sonoma 版本的表现仍需单独验证。Intel Mac 暂未测试。可在 **设置 > 高级 > 高帧率光标支持** 查看自动检测结果。
 
 如果无法完整播放，Mousecape 会临时使用 24 帧，保持循环时长和主题文件中的帧数不变。
 

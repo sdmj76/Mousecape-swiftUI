@@ -130,7 +130,7 @@ Select an animated cursor in the editor and adjust its speed from **0.5× to 3×
 
 Each cursor stores up to **512 frames**. Mousecape samples longer imports evenly down to 512 frames while preserving the loop duration.
 
-Full playback beyond 24 frames currently works on **Apple silicon (ARM) Macs** running **macOS 15 or later** that pass the automatic check. Intel Macs have not been tested. See **Settings > Advanced > High Frame Rate Cursor Support** for your result.
+On **Apple silicon Macs with macOS 14 Sonoma or later**, Mousecape enables playback beyond 24 frames when its registration and readback checks pass. Tests on an arm64 Sonoma 14.8.7 (23J520) virtual machine verified up to 512 frames. These checks confirm the registered frames and timing on that build. Actual display rate and other Sonoma builds may vary. Intel Macs have not been tested. See **Settings > Advanced > High Frame Rate Cursor Support** for your result.
 
 If full playback is unavailable, Mousecape plays a temporary 24-frame copy with the same loop duration. All saved frames remain in the theme.
 

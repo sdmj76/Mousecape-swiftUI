@@ -60,6 +60,7 @@ static inline bool NativeCursorFunctionStartsMatch(const uint8_t *bytes, size_t 
 typedef struct {
     uint64_t address;
     size_t length;
+    bool absent; // True only after a complete, well-formed scan without LC_FUNCTION_STARTS.
 } NativeCursorFunctionStartsLocation;
 
 // Locate LC_FUNCTION_STARTS in an already-read image header and load commands.
@@ -68,6 +69,7 @@ static inline bool NativeCursorFindFunctionStarts(const uint8_t *headerBytes, si
                                                   const uint8_t *commandBytes, size_t commandLength,
                                                   uint64_t imageBase,
                                                   NativeCursorFunctionStartsLocation *location) {
+    if (location) *location = (NativeCursorFunctionStartsLocation){0};
     if (!headerBytes || headerLength < sizeof(struct mach_header_64) ||
         !commandBytes || !location) return false;
     struct mach_header_64 header;
@@ -77,7 +79,7 @@ static inline bool NativeCursorFindFunctionStarts(const uint8_t *headerBytes, si
         header.sizeofcmds > commandLength) return false;
     uint64_t textVM = 0, linkVM = 0, linkSize = 0, linkOffset = 0;
     uint64_t startsOffset = 0, startsSize = 0;
-    bool hasText = false, hasLink = false;
+    bool hasText = false, hasLink = false, hasStarts = false;
     size_t offset = 0;
     for (uint32_t i = 0; i < header.ncmds; ++i) {
         if (offset > header.sizeofcmds ||
@@ -85,7 +87,9 @@ static inline bool NativeCursorFindFunctionStarts(const uint8_t *headerBytes, si
         const struct load_command *command = (const void *)(commandBytes + offset);
         if (command->cmdsize < sizeof(*command) ||
             command->cmdsize > header.sizeofcmds - offset) return false;
-        if (command->cmd == LC_SEGMENT_64 && command->cmdsize >= sizeof(struct segment_command_64)) {
+        if (command->cmdsize % 8) return false;
+        if (command->cmd == LC_SEGMENT_64) {
+            if (command->cmdsize < sizeof(struct segment_command_64)) return false;
             const struct segment_command_64 *segment = (const void *)command;
             if (!strncmp(segment->segname, "__TEXT", 16)) {
                 textVM = segment->vmaddr;
@@ -97,16 +101,21 @@ static inline bool NativeCursorFindFunctionStarts(const uint8_t *headerBytes, si
                 linkOffset = segment->fileoff;
                 hasLink = true;
             }
-        } else if (command->cmd == LC_FUNCTION_STARTS &&
-                   command->cmdsize >= sizeof(struct linkedit_data_command)) {
+        } else if (command->cmd == LC_FUNCTION_STARTS) {
+            if (hasStarts || command->cmdsize != sizeof(struct linkedit_data_command)) return false;
+            hasStarts = true;
             const struct linkedit_data_command *data = (const void *)command;
             startsOffset = data->dataoff;
             startsSize = data->datasize;
         }
         offset += command->cmdsize;
     }
-    if (!hasText || !hasLink || !startsSize || imageBase < textVM ||
-        startsOffset < linkOffset) return false;
+    if (offset != header.sizeofcmds || !hasText || !hasLink || imageBase < textVM) return false;
+    if (!hasStarts) {
+        location->absent = true;
+        return false;
+    }
+    if (!startsSize || startsSize > NativeCursorMaxFunctionStarts || startsOffset < linkOffset) return false;
     uint64_t relative = startsOffset - linkOffset;
     if (relative > linkSize || startsSize > linkSize - relative) return false;
     uint64_t slide = imageBase - textVM;

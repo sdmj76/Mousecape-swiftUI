@@ -8,9 +8,11 @@ private enum Fixture {
 
     struct State: Codable {
         var selection: String? = "test.long"
+        var resetToken: String?
         var firstLogin = false
         var backupPresent = true
         var backupSucceeds = true
+        var backupCreatesMarker = true
         var applySucceeds = true
         var ipc = "verified-system"
         var changeDuringProbe = false
@@ -25,10 +27,14 @@ private enum Fixture {
     }
 
     static func writeCape(_ id: String, _ name: String, _ count: Int, xml: Bool = false) throws {
-        let image = Data(repeating: 0x7f, count: 65536)
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: count,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let image = rep.representation(using: .png, properties: [:])!
         let cape: [String: Any] = [
             "Identifier": id, "CapeName": name,
-            "Cursors": ["arrow": ["FrameCount": count, "Representations": [image]],
+            "Cursors": ["arrow": ["FrameCount": count, "Representations": [image], "PointsWide": 2,
+                                  "PointsHigh": 1, "HotSpotX": 0, "HotSpotY": 0, "FrameDuration": 0.04],
                         "old": ["Representations": [image]]]
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: cape, format: xml ? .xml : .binary, options: 0)
@@ -49,9 +55,18 @@ private enum Fixture {
         try Data("bad".utf8).write(to: directory.appendingPathComponent("test.broken.cape"))
         try Data().write(to: directory.appendingPathComponent("ignored.json"))
 
+        for (id, images) in [("empty", [Data]()), ("invalid", [Data([1, 2, 3])])] {
+            let data = try PropertyListSerialization.data(fromPropertyList: [
+                "CapeName": id, "Cursors": ["arrow": ["FrameCount": 1, "Representations": images, "PointsWide": 2,
+                                                        "PointsHigh": 1, "HotSpotX": 0, "HotSpotY": 0, "FrameDuration": 0.04]]
+            ], format: .binary, options: 0)
+            try data.write(to: CapeMetadata.url(for: id)!)
+        }
+        precondition(CapeMetadata.preferredIdentifier(["empty", "test.short"]) == "test.short")
+        precondition(CapeMetadata.preferredIdentifier(["invalid", "empty"]) == nil)
         let catalog = CapeCatalog()
         let first = await catalog.loadInstalledCapes()
-        precondition(first.map(\.name) == ["Alpha 🐭", "Beta", "broken", "unnamed"])
+        precondition(first.map(\.name) == ["Alpha 🐭", "Beta", "unnamed"])
         let cached = await catalog.loadInstalledCapes()
         precondition(first == cached)
         for (id, expected) in [("short", false), ("long", true), ("unnamed", true)] {
@@ -97,17 +112,25 @@ private enum Fixture {
 
     static func run() async throws {
         try await checkCatalog()
-        await expect(.startup, State(firstLogin: true), .success, ["probe", "fresh", "handled"])
-        await expect(.startup, State(), .success, ["probe", "reapply"])
-        await expect(.startup, State(selection: nil, firstLogin: true), .skipped, ["handled"])
-        await expect(.startup, State(firstLogin: true, backupPresent: false), .success, ["probe", "fresh"])
-        await expect(.startup, State(firstLogin: true, applySucceeds: false), .failed, ["probe", "fresh"])
-        await expect(.startup, State(selection: "missing"), .failed, [])
+        let startLong = CursorOperation.startup(identifier: "test.long", resetToken: nil)
+        await expect(startLong, State(firstLogin: true), .success, ["probe", "fresh", "handled"])
+        await expect(startLong, State(), .success, ["probe", "reapply"])
+        await expect(.startup(identifier: nil, resetToken: nil), State(selection: nil, firstLogin: true), .skipped, ["handled"])
+        await expect(startLong, State(firstLogin: true, backupPresent: false), .success, ["probe", "fresh"])
+        await expect(startLong, State(firstLogin: true, applySucceeds: false), .failed, ["probe", "fresh"])
+        await expect(.startup(identifier: "missing", resetToken: nil), State(selection: "missing"), .failed, [])
+        // Cross-process selection change before startup runs must skip rather than clobber the new target.
+        await expect(startLong, State(selection: "test.short", firstLogin: true), .skipped, [])
         await expect(.console(user: NSUserName()), State(firstLogin: true), .success,
                      ["probe", "backup", "handled", "reapply"])
         await expect(.console(user: NSUserName()), State(firstLogin: true, backupSucceeds: false), .failed,
                      ["probe", "backup"])
         await expect(.console(user: NSUserName()), State(), .success, ["probe", "reapply"])
+        await expect(.console(user: NSUserName()), State(backupPresent: false), .success,
+                     ["probe", "backup", "handled", "reapply"])
+        // backupAllCursors returning YES without an Arrow backup must abort reapply.
+        await expect(.console(user: NSUserName()), State(backupPresent: false, backupSucceeds: true, backupCreatesMarker: false), .failed,
+                     ["probe", "backup"])
         print("PASS first login, same-session restart, no selection, failed backup/apply and console switch")
 
         await expect(.select(identifier: "test.short"), State(), .success, ["fresh"])
@@ -118,15 +141,29 @@ private enum Fixture {
         await expect(.replay, State(changeDuringProbe: true), .skipped, ["probe"])
         // An abrupt worker exit must close the pipe and unblock the next job.
         await expect(.replay, State(exitDuringProbe: true), .failed, ["probe"])
-        await expect(.startup, State(ipc: "connection-unavailable"), .retryIPC, ["probe", "reapply"])
-        await expect(.startup, State(applySucceeds: false, ipc: "connection-unavailable"), .retryIPC,
+        await expect(startLong, State(ipc: "connection-unavailable"), .retryIPC, ["probe", "reapply"])
+        await expect(startLong, State(applySucceeds: false, ipc: "connection-unavailable"), .retryIPC,
                      ["probe", "reapply"])
-        await expect(.retry, State(ipc: "readback-failed"), .retryIPC, ["probe"])
-        await expect(.retry, State(ipc: "unsupported-interface"), .skipped, ["probe"])
-        await expect(.retry, State(selection: "test.short"), .skipped, [])
-        await expect(.retry, State(selection: nil, firstLogin: true), .skipped, [])
-        await expect(.retry, State(firstLogin: true), .success, ["probe", "fresh", "handled"])
-        await expect(.retry, State(), .success, ["probe", "reapply"])
+        let retry = CursorOperation.retry(identifier: "test.long", resetToken: nil)
+        await expect(retry, State(ipc: "readback-failed"), .retryIPC, ["probe"])
+        await expect(retry, State(ipc: "unsupported-interface"), .skipped, ["probe"])
+        await expect(retry, State(selection: "test.short"), .skipped, [])
+        await expect(retry, State(selection: nil, resetToken: "user", firstLogin: true), .skipped, [])
+        await expect(startLong, State(firstLogin: true, applySucceeds: false, ipc: "readback-failed"),
+                     .retryIPC, ["probe", "fresh"])
+        precondition(current.selection == nil)
+        current.ipc = "verified-native"
+        current.applySucceeds = true
+        let recovered = await perform(retry)
+        precondition(recovered == .success && current.selection == "test.long")
+        precondition(current.events == ["probe", "fresh", "probe", "fresh", "handled"])
+        let generation = CursorWorkQueue.shared.selectionGeneration
+        _ = await perform(.reset)
+        precondition(generation != CursorWorkQueue.shared.selectionGeneration)
+        let stale = await perform(retry)
+        precondition(stale == .skipped && current.selection == nil)
+        await expect(retry, State(firstLogin: true), .success, ["probe", "fresh", "handled"])
+        await expect(retry, State(), .success, ["probe", "reapply"])
         print("PASS menu, appearance, reset, stale selection and transient IPC recovery")
 
         current = State()
@@ -196,6 +233,7 @@ enum MousecapeHelperApp {
     }
 }
 
+func MCExplicitResetToken() -> String? { Fixture.current.resetToken }
 func MCWorkerSelection() -> String? { Fixture.current.selection }
 func MCLoginSessionNeedsSetup() -> Bool { Fixture.current.firstLogin }
 func MCMarkLoginSessionHandled() { Fixture.current.events.append("handled") }
@@ -210,11 +248,15 @@ func MCWorkerPrepareIPC() -> String {
     return Fixture.current.ipc
 }
 func backupAllCursors() -> Bool {
+    if Fixture.current.backupSucceeds && Fixture.current.backupCreatesMarker {
+        Fixture.current.backupPresent = true
+    }
     Fixture.current.events.append("backup")
     return Fixture.current.backupSucceeds
 }
 func resetAllCursors() {
     Fixture.current.selection = nil
+    Fixture.current.resetToken = "user"
     Fixture.current.events.append("reset")
 }
 func MCWorkerApplyCape(_ data: Data, _ reapply: Bool) -> Bool {
@@ -222,6 +264,11 @@ func MCWorkerApplyCape(_ data: Data, _ reapply: Bool) -> Bool {
     for _ in 0..<500 {
         if !Fixture.current.pauseDuringApply { break }
         Thread.sleep(forTimeInterval: 0.01)
+    }
+    if !reapply { Fixture.current.selection = nil }
+    if Fixture.current.applySucceeds {
+        let plist = try! PropertyListSerialization.propertyList(from: data, format: nil) as! [String: Any]
+        Fixture.current.selection = plist["Identifier"] as? String
     }
     return Fixture.current.applySucceeds
 }

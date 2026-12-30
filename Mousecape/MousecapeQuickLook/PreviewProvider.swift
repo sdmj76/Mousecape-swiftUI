@@ -10,6 +10,7 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
     private enum Content: Sendable {
         case windows(PreviewPayload?)
         case archive(CapeArchiveQuickLookSupport.Preview?)
+        case limited(String?, String?)
     }
 
     private struct PreviewPayload: Sendable {
@@ -104,7 +105,13 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
 
     @concurrent private static func decode(_ url: URL) async -> Content {
         if CapeArchiveQuickLookSupport.isCapeArchiveFile(url) {
-            return .archive(try? await CapeArchiveQuickLookSupport.shared.preview(at: url))
+            do {
+                return .archive(try await CapeArchiveQuickLookSupport.shared.preview(at: url))
+            } catch CapeArchive.Failure.limit(let name, let author) {
+                return .limited(name, author)
+            } catch {
+                return .archive(nil)
+            }
         }
         guard !Task.isCancelled else { return .windows(nil) }
         return .windows(autoreleasepool { decodePreviewPayload(for: url) })
@@ -112,6 +119,15 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
 
     private func display(_ content: Content, url: URL) {
         switch content {
+        case .limited(let name, let author):
+            preferredContentSize = NSSize(width: 640, height: 360)
+            let title = name.flatMap { $0.isEmpty ? nil : $0 } ?? url.deletingPathExtension().lastPathComponent
+            host(ContentUnavailableView {
+                Label { Text(verbatim: title).lineLimit(2) } icon: { Image(systemName: "doc.richtext") }
+            } description: {
+                if let author, !author.isEmpty { Text(verbatim: author).lineLimit(1) }
+                Text("This theme exceeds Quick Look limits. Open it in Mousecape.")
+            })
         case .archive(let preview):
             preferredContentSize = NSSize(width: 640, height: 520)
             if let preview {
@@ -121,7 +137,7 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
                 logger.info("Archive: \(cells.count) cells, \(self.animatedCells.count) animated, \(preview.skipped) skipped, \(preview.staticFallbacks) static fallbacks, \(preview.bitmapBytes) bitmap bytes")
             } else {
                 host(ContentUnavailableView("Invalid or unsupported .capez file.", systemImage: "exclamationmark.triangle"))
-                logger.error("Archive invalid or outside preview limits")
+                logger.error("Invalid or unsupported archive")
             }
         case .windows(let payload):
             if let payload {
@@ -179,7 +195,8 @@ final class PreviewViewController: NSViewController, @preconcurrency QLPreviewin
     private nonisolated static func decodePreviewPayload(for fileURL: URL) -> PreviewPayload? {
         let parsed: WindowsCursorParseResult
         do {
-            parsed = try WindowsCursorParser.parse(fileURL: fileURL)
+            // Stay within the 64 MiB Quick Look rasterization budget for animated .ani previews.
+            parsed = try WindowsCursorParser.parse(fileURL: fileURL, maximumSheetPixels: 16 * 1024 * 1024)
         } catch {
             let logger = Logger(subsystem: "com.sdmj76.Mousecape.QuickLook", category: "PreviewProvider")
             logger.error("Windows cursor parse failed")

@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 extern BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *ident, NSUInteger repeatCount, BOOL applyShadow);
 extern BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL restore, BOOL animateOnApply);
+/// Local validation only, without touching the login session.
+extern BOOL MCCapeHasApplicableCursor(NSDictionary *cape);
 extern BOOL applyCape(NSDictionary *dictionary);
 extern BOOL applyCapeAtPath(NSString *path);
 // Reapply mode: skip resetAllCursors() + backupAllCursors() to avoid cursor flash.

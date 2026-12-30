@@ -21,6 +21,7 @@ final class CursorWorkQueue {
 
     private var pending: [Job] = []
     private var running = false
+    private(set) var selectionGeneration: UInt = 0
     private var pendingAppearanceCheck: (() -> Void)?
     private var shutdown: (() -> Void)?
 
@@ -41,6 +42,7 @@ final class CursorWorkQueue {
         guard shutdown == nil else { return }
         switch operation {
         case .select, .reset:
+            selectionGeneration &+= 1
             // An explicit user choice supersedes a queued appearance change.
             pendingAppearanceCheck = nil
         default:
