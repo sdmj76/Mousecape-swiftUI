@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
+import OSLog
 @preconcurrency import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
@@ -12,12 +13,46 @@ private struct HandlerBox: @unchecked Sendable {
 final class ThumbnailProvider: QLThumbnailProvider {
     override func provideThumbnail(for request: QLFileThumbnailRequest, _ handler: @escaping (QLThumbnailReply?, Error?) -> Void) {
         let handlerBox = HandlerBox(call: handler)
-        DispatchQueue.global(qos: .userInitiated).async { [handlerBox] in
+        let url = request.fileURL
+        let maximum = request.maximumSize
+        let minimum = request.minimumSize
+        let scale = request.scale
+        Task.detached(priority: .userInitiated) {
+            if CapeArchiveQuickLookSupport.isCapeArchiveFile(url) {
+                let side = min(maximum.width, maximum.height)
+                guard side.isFinite, side > 0, scale.isFinite, scale > 0,
+                      maximum.width >= minimum.width, maximum.height >= minimum.height else {
+                    await MainActor.run { handlerBox.call(nil, nil) }
+                    return
+                }
+                // Request a context in points and budget the source bitmap in pixels.
+                let pixels = Int(min(1024, max(1, (side * scale).rounded(.up))))
+                let collage = try? await CapeArchiveQuickLookSupport.shared.thumbnail(at: url, pixels: pixels)
+                let size = CGSize(width: max(side, minimum.width), height: max(side, minimum.height))
+                let icon: CGImage
+                if let collage {
+                    icon = collage
+                } else {
+                    icon = await Self.fallbackImage(for: url)
+                }
+                // Quick Look invokes this block on its own reply queue, outside MainActor.
+                let draw: @Sendable (CGContext) -> Bool = { context in
+                    CapeArchiveQuickLookSupport.drawThumbnail(icon, in: context)
+                }
+                await MainActor.run {
+                    let reply = QLThumbnailReply(contextSize: size, drawing: draw)
+                    let logger = Logger(subsystem: "com.sdmj76.Mousecape.QuickLookThumbnail", category: "Thumbnail")
+                    logger.info("Archive thumbnail: \(pixels) px, fallback: \(collage == nil)")
+                    handlerBox.call(reply, nil)
+                }
+                return
+            }
+
             let image: CGImage
-            if let parsed = try? WindowsCursorParser.parse(fileURL: request.fileURL) {
+            if let parsed = try? WindowsCursorParser.parse(fileURL: url) {
                 image = Self.firstFrameImage(from: parsed)
             } else {
-                image = Self.fallbackImage(for: request.fileURL)
+                image = await Self.fallbackImage(for: url)
             }
 
             let finalImage = Self.trimForegroundBounds(from: image) ?? image
@@ -61,7 +96,7 @@ final class ThumbnailProvider: QLThumbnailProvider {
         return CGImageDestinationFinalize(dest)
     }
 
-    private static func fallbackImage(for fileURL: URL) -> CGImage {
+    @MainActor private static func fallbackImage(for fileURL: URL) -> CGImage {
         let icon = NSWorkspace.shared.icon(forFile: fileURL.path)
         icon.size = NSSize(width: 256, height: 256)
         if let cg = icon.cgImage(forProposedRect: nil, context: nil, hints: nil) {

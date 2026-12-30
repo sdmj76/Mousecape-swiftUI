@@ -32,6 +32,7 @@
 				<string>com.microsoft.ani</string>
 				<string>com.sdmj76.mousecape.windows-cur</string>
 				<string>com.sdmj76.mousecape.windows-ani</string>
+				<string>com.sdmj76.mousecape.capez</string>
 			</array>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
@@ -81,6 +82,23 @@
 				<key>public.mime-type</key>
 				<array>
 					<string>application/x-navi-animation</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Mousecape Compact Cape</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.sdmj76.mousecape.capez</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>capez</string>
 				</array>
 			</dict>
 		</dict>
