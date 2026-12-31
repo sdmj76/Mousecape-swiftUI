@@ -258,7 +258,7 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 let operation = consoleUser.map { CursorOperation.console(user: $0) } ?? .replay
                 debugLog("Session apply | trigger=\(trigger) stage=queued")
-                CursorWorkQueue.shared.enqueue(operation)
+                CursorWorkQueue.shared.enqueue(operation, trigger: trigger)
             }
         })
         debugLog("Helper startup | session_monitor=\(sessionMonitorStatus)")

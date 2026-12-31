@@ -43,9 +43,34 @@ encounters a transient probe failure
 (`connection-unavailable` or `readback-failed`), the Helper schedules up to
 three more attempts, waiting three seconds before each one. A successful retry
 retains the startup target across the internal reset of a fresh apply. A new
-selection or an explicit reset cancels that retry. On console switches, the
-worker also checks for missing system backups even in an initialized session. An unsupported interface ends the
-retry sequence. Subsequent applies and replays check capability in a new worker.
+selection or an explicit reset cancels that retry. An unsupported interface
+ends the retry sequence. Subsequent applies and replays check capability in a
+new worker. On a switch back to the current user, the console worker checks
+for missing system backups even in an initialized session.
+
+### Session cursor scale
+
+With the login item running, the monitor forwards wake, display and console
+events to `CursorWorkQueue`. It ignores display configuration begin events and
+console switches to other users. Startup, replay, console and startup retry
+operations request a scale restore. After the last queued worker exits, the
+Helper checks the console user again, synchronizes preferences and reads the
+latest `MCCursorScale`. It writes that value once and verifies the CGS readback.
+This also covers an empty theme selection and display callbacks that arrive
+during a fresh apply, reset or earlier replay. The CLI listener and monitors
+without a replay handler still restore scale synchronously.
+
+The saved scale must be a finite number from 1 to 16. Missing values, booleans
+and invalid settings fall back to 1x. Display changes never request a temporary
+magnification. The diagnostic log includes the target and the CGS readback so
+an ignored write can be distinguished from a failed read.
+
+If the startup scale write or readback fails, the queue can retry up to three
+times at three-second intervals, even without a theme. These attempts share
+the queue with theme operations and stop after a successful restore. They do
+not launch a worker or probe registration. Reset and dump temporarily use
+native size only when the original session scale can be restored. Both leave
+the saved preference untouched.
 
 ### System cursor backups
 
@@ -100,8 +125,11 @@ Unwind-only comparisons still require the original length.
 
 Run `sh tools/helper/run-offline-tests.sh` from the repository root to check the
 catalog, session decisions, retries and worker lifecycle with a temporary theme
-library and simulated registration. Live registration and readback still require
-a macOS login session.
+library and simulated registration. The tests pause real worker processes
+during apply and reset, change the saved scale and check for one final write
+after a burst of display callbacks. They also cover empty selections, bounded
+scale retries, IPC recovery and termination during an apply. Live registration
+and readback still require a macOS login session.
 
 - On 2026-12-21, a standalone probe on an arm64 macOS 14.8.7 (23J520) VM
   registered and read back 24, 25, 60, 120, 206 and 512 frames at requested
@@ -155,6 +183,11 @@ sh tools/cursor-interface/run-offline-tests.sh
 
 The backup test uses a simulated cursor registry and a temporary directory to
 check partial backups, failed writes, compatibility playback and verified removal.
+The scale tests simulate preferences, console users and CGS calls. They exercise
+both monitor modes, including the absence of synchronous writes when a replay
+handler is installed. They check invalid preferences, null connections, rounding
+tolerance, ignored writes and failed readbacks. Reset and dump tests cover
+unreadable original scales, cancellation and exception cleanup.
 The interface tests use synthetic instructions and do not require captured OS binaries,
 WindowServer or cursor registration. They check address normalization and reject
 changed opcodes, internal branches, guards, truncated and oversized input. Input

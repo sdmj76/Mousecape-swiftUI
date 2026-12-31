@@ -13,9 +13,16 @@
 #import "../mousecloak/restore.h"
 #import "../mousecloak/AdaptiveCursorIPC/AdaptiveCursorIPC.h"
 
+typedef NS_ENUM(NSInteger, MCScaleRestoreStatus) {
+    MCScaleRestoreStatusFailed = 0,
+    MCScaleRestoreStatusRestored = 1,
+    MCScaleRestoreStatusInactiveUser = 2,
+};
+
 NS_ASSUME_NONNULL_BEGIN
 NSString * _Nullable MCWorkerSelection(void);
 void MCWorkerSyncSelection(void);
+MCScaleRestoreStatus MCWorkerRestoreCursorScale(NSString *trigger);
 NSString *MCWorkerPrepareIPC(void);
 BOOL MCWorkerApplyCape(NSData *data, BOOL reapply, bool *didReset);
 NS_ASSUME_NONNULL_END

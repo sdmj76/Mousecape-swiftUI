@@ -6,6 +6,7 @@
 #import "MousecapeHelper-Bridging-Header.h"
 #import "../mousecloak/MCDefs.h"
 #import "../mousecloak/MCPrefs.h"
+#import <SystemConfiguration/SystemConfiguration.h>
 
 NSString *MCWorkerSelection(void) {
     CFPreferencesSynchronize((__bridge CFStringRef)kMCDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
@@ -19,6 +20,24 @@ void MCWorkerSyncSelection(void) {
     CFPreferencesSynchronize((__bridge CFStringRef)kMCDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
         CFSTR("com.sdmj76.Mousecape.preferencesChanged"), NULL, NULL, true);
+}
+
+MCScaleRestoreStatus MCWorkerRestoreCursorScale(NSString *trigger) {
+    // A switch can happen while the worker is running or a retry is asleep.
+    NSString *user = CFBridgingRelease(SCDynamicStoreCopyConsoleUser(NULL, NULL, NULL));
+    if ([user isEqualToString:NSUserName()]) {
+        return restoreSavedCursorScale(trigger.UTF8String)
+            ? MCScaleRestoreStatusRestored
+            : MCScaleRestoreStatusFailed;
+    }
+    if (user.length && ![user isEqualToString:@"loginwindow"] && ![user isEqualToString:@"(null)"]) {
+        MMLog("Session apply | trigger=%s stage=restore-scale status=skipped reason=inactive-user",
+              trigger.UTF8String);
+        return MCScaleRestoreStatusInactiveUser;
+    }
+    MMLog("Session apply | trigger=%s stage=restore-scale status=deferred reason=no-active-console-user",
+          trigger.UTF8String);
+    return MCScaleRestoreStatusFailed;
 }
 
 NSString *MCWorkerPrepareIPC(void) {

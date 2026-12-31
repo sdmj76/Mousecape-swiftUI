@@ -29,9 +29,14 @@ final class CursorWorkQueue {
     private var consoleRetry: Task<Void, Never>?
     private var consoleGeneration: UInt = 0
     private var consoleBackupPending: Check?
+    private var pendingScaleTrigger: String?
+    private var scaleRetriesRemaining = 0
+    private let scaleRetryDelay: Duration
+    private var scaleRetry: Task<Void, Never>?
 
-    init(consoleRetryDelay: Duration = .seconds(2)) {
+    init(consoleRetryDelay: Duration = .seconds(2), scaleRetryDelay: Duration = .seconds(3)) {
         self.consoleRetryDelay = consoleRetryDelay
+        self.scaleRetryDelay = scaleRetryDelay
     }
 
     // An apply can be past its cancellation point but still publishing the
@@ -46,6 +51,7 @@ final class CursorWorkQueue {
     }
 
     func enqueue(_ operation: CursorOperation,
+                 trigger: String? = nil,
                  isCurrent: @escaping Check = { true },
                  completion: @escaping (CursorResult) -> Void = { _ in }) {
         guard shutdown == nil else { return }
@@ -57,6 +63,7 @@ final class CursorWorkQueue {
             pendingAppearanceCheck = nil
         case .console:
             cancelConsoleRetry()
+            pendingScaleTrigger = trigger ?? operation.scaleTrigger
             consoleBackupPending = isCurrent
             let generation = consoleGeneration
             enqueueConsole(operation, retries: Self.consoleRetryLimit, isCurrent: { [weak self] in
@@ -66,8 +73,14 @@ final class CursorWorkQueue {
         case .replay:
             // A successful console worker already replays the latest selection.
             // Check again at the pipe in case a switch arrived during a probe.
-            guard !waitingForBackup() else { completion(.skipped); return }
-            if pending.last?.operation == .replay { return }
+            pendingScaleTrigger = trigger ?? operation.scaleTrigger
+            guard !waitingForBackup() else {
+                // Missing backups block registration, not scale recovery.
+                scheduleDrain()
+                completion(.skipped)
+                return
+            }
+            if pending.last?.operation == .replay { completion(.skipped); return }
             submit(operation, isCurrent: { [weak self] in
                 self?.waitingForBackup() == false && isCurrent()
             }, completion: completion)
@@ -125,9 +138,41 @@ final class CursorWorkQueue {
     private func submit(_ operation: CursorOperation, isCurrent: @escaping Check,
                         completion: @escaping (CursorResult) -> Void) {
         pending.append(Job(operation: operation, isCurrent: isCurrent, completion: completion))
+        scheduleDrain()
+    }
+
+    private func scheduleDrain() {
         guard !running else { return }
         running = true
         Self.onMainRunLoop { self.startNext() }
+    }
+
+    // Run on the same serial queue after waitUntilExit, before declaring it
+    // idle. A display burst can span both an active and a pending replay.
+    // Only the trigger is queued. The bridge synchronizes preferences now.
+    private func restoreScaleIfNeeded() {
+        guard let trigger = pendingScaleTrigger else { return }
+        pendingScaleTrigger = nil
+        let status = MCWorkerRestoreCursorScale(trigger)
+        if status == .restored || status == .inactiveUser {
+            scaleRetry?.cancel()
+            scaleRetry = nil
+            scaleRetriesRemaining = 0
+            return
+        }
+
+        // Keep an already-armed startup timer intact so rapid failing display
+        // bursts cannot cancel it or exhaust the retry budget before it fires.
+        guard shutdown == nil, scaleRetry == nil, scaleRetriesRemaining > 0 else { return }
+        scaleRetriesRemaining -= 1
+        let delay = scaleRetryDelay
+        scaleRetry = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, !Task.isCancelled, self.shutdown == nil else { return }
+            self.scaleRetry = nil
+            self.pendingScaleTrigger = self.pendingScaleTrigger ?? "scale-retry"
+            self.scheduleDrain()
+        }
     }
 
     // terminateLater runs a nested AppKit event loop. It may be inside an
@@ -141,7 +186,14 @@ final class CursorWorkQueue {
     private func startNext() {
         while !pending.isEmpty {
             let job = pending.removeFirst()
-            guard job.isCurrent() else {
+            let isCurrent = job.isCurrent()
+            // Startup still owns the initial scale if a selection superseded
+            // its theme. A stale IPC or backup retry owns no new work.
+            if job.operation.isStartup { scaleRetriesRemaining = 3 }
+            if isCurrent || job.operation.isStartup {
+                pendingScaleTrigger = pendingScaleTrigger ?? job.operation.scaleTrigger
+            }
+            guard isCurrent else {
                 job.completion(.skipped)
                 continue
             }
@@ -152,6 +204,7 @@ final class CursorWorkQueue {
             }
             return
         }
+        restoreScaleIfNeeded()
         running = false
         let check = pendingAppearanceCheck
         pendingAppearanceCheck = nil
@@ -162,6 +215,8 @@ final class CursorWorkQueue {
     /// synchronize preferences before the login item terminates.
     func finishIfBusy(_ completion: @escaping () -> Void) -> Bool {
         cancelConsoleRetry()
+        scaleRetry?.cancel()
+        scaleRetry = nil
         guard running else { return false }
         shutdown = completion
         pending.removeAll()
