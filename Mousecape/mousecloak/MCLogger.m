@@ -174,6 +174,10 @@ void MCLoggerEnableConsole(void) {
     refreshSetting();
 }
 
+void MCLoggerDisableConsole(void) {
+    atomic_store(&consoleEnabled, false);
+}
+
 BOOL MCLoggerIsEnabled(void) {
     return atomic_load(&enabled);
 }

@@ -9,6 +9,7 @@
 #import "restore.h"
 #import "backup.h"
 #import "apply.h"
+#import "scale.h"
 #import "MCPrefs.h"
 #import "MCDefs.h"
 #import <math.h>
@@ -100,43 +101,44 @@ void resetAllCursors(void) {
 BOOL MCResetAllCursorsWhileHidden(void) {
     MMLog("=== resetAllCursors ===");
 
-    // Save current scale settings
-    float originalScale;
-    CGSGetCursorScale(CGSMainConnectionID(), &originalScale);
-    id originalScalePref = MCDefault(MCPreferencesCursorScaleKey);
+    // Restore at native size only if we can put the session scale back.
+    // The registry does not read Mousecape's shared scale preference.
+    float originalScale = cursorScale();
+    BOOL adjustScale = isfinite(originalScale) && originalScale != 1.0f && originalScale <= 16.0f;
+    @try {
+        if (adjustScale) setCursorScale(1.0f);
 
-    // Temporarily set scale to 1.0 to ensure system cursors are restored
-    // at their original size, not scaled by the current preference
-    MCSetDefault(@1.0, MCPreferencesCursorScaleKey);
-    CGSSetCursorScale(CGSMainConnectionID(), 1.0);
+        MMLog("--- Restoring all cursors ---");
+        MCEnumerateAllCursorIdentifiers(^(NSString *name) {
+            restoreCursorForIdentifier(backupStringForIdentifier(name));
+        });
 
-    // Restore all cursors (default + synonyms)
-    MMLog("--- Restoring all cursors ---");
-    MCEnumerateAllCursorIdentifiers(^(NSString *name) {
-        restoreCursorForIdentifier(backupStringForIdentifier(name));
-    });
+        MMLog("--- Restoring core cursors ---");
+        CGError err = CoreCursorUnregisterAll(CGSMainConnectionID());
+        MMLog("CoreCursorUnregisterAll result: %d", err);
 
-    // Restore auxiliary/core cursors
-    MMLog("--- Restoring core cursors ---");
-    CGError err = CoreCursorUnregisterAll(CGSMainConnectionID());
-    MMLog("CoreCursorUnregisterAll result: %d", err);
+        if (err == kCGErrorSuccess) {
+            MCSetDefault(NULL, MCPreferencesAppliedCursorKey);
 
-    if (err == 0) {
-        MCSetDefault(NULL, MCPreferencesAppliedCursorKey);
+            for (int x = 0; x < 45; x++) {
+                CoreCursorSet(CGSMainConnectionID(), x);
+            }
 
-        for (int x = 0; x < 45; x++) {
-            CoreCursorSet(CGSMainConnectionID(), x);
+            MMLog(BOLD GREEN "Successfully restored all cursors." RESET);
+        } else {
+            MMLog(BOLD RED "Received an error while restoring core cursors." RESET);
         }
 
-        MMLog(BOLD GREEN "Successfully restored all cursors." RESET);
-    } else {
-        MMLog(BOLD RED "Received an error while restoring core cursors." RESET);
+        MMLog("=== resetAllCursors complete ===");
+        return err == kCGErrorSuccess;
+    } @finally {
+        // Restore only if nothing else changed the scale away from 1x while
+        // reset was running; if reading fails, still attempt the rollback.
+        if (adjustScale) {
+            float current = cursorScale();
+            if (!isfinite(current) || fabsf(current - 1.0f) <= 1e-4f) {
+                setCursorScale(originalScale);
+            }
+        }
     }
-
-    // Restore original scale settings
-    CGSSetCursorScale(CGSMainConnectionID(), originalScale);
-    MCSetDefault(originalScalePref, MCPreferencesCursorScaleKey);
-
-    MMLog("=== resetAllCursors complete ===");
-    return err == kCGErrorSuccess;
 }

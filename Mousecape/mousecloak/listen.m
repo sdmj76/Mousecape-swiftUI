@@ -211,10 +211,6 @@ static void MCReapplyCapeAfterIPCPreparation(const char *trigger, NSString *user
 }
 
 static void reapplySavedCape(const char *trigger, NSString *user) {
-    if (sessionReplay) {
-        sessionReplay([NSString stringWithUTF8String:trigger], nil);
-        return;
-    }
     NSTimeInterval startedAt = NSProcessInfo.processInfo.systemUptime;
     MMLog("Session apply | trigger=%s stage=resolve-cape status=begin", trigger);
 
@@ -283,22 +279,13 @@ static void reapplySavedCape(const char *trigger, NSString *user) {
           (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
 }
 
-static void restoreSavedCursorScale(const char *trigger) {
+BOOL restoreSavedCursorScale(const char *trigger) {
+    MMLog("Session apply | trigger=%s stage=read-scale current=%.9g", trigger, cursorScale());
     float scale = defaultCursorScale();
     BOOL restored = setCursorScale(scale);
-    MMLog("Session apply | trigger=%s stage=restore-scale target=%.2f status=%s",
+    MMLog("Session apply | trigger=%s stage=restore-scale target=%.9g status=%s",
           trigger, scale, restored ? "success" : "failed");
-}
-
-static id observeSystemWake(void) {
-    return [NSWorkspace.sharedWorkspace.notificationCenter
-        addObserverForName:NSWorkspaceDidWakeNotification
-        object:nil
-        queue:NSOperationQueue.mainQueue
-        usingBlock:^(NSNotification *notification) {
-            reapplySavedCape("system-wake", NSUserName());
-            restoreSavedCursorScale("system-wake");
-        }];
+    return restored;
 }
 
 // A console user change can start a WindowServer session with no Mousecape
@@ -306,11 +293,6 @@ static id observeSystemWake(void) {
 // system defaults rather than the theme. Existing sessions already have backups
 // and only need the reapply.
 static void reapplyForConsoleUserChange(NSString *user) {
-    if (sessionReplay) {
-        // The worker must create missing backups before replaying any cursor.
-        sessionReplay(@"console-user-change", user);
-        return;
-    }
     if (!appliedCapePathForUser(user)) {
         dispatch_async(dispatch_get_main_queue(), ^{
             reapplySavedCape("console-user-change", user);
@@ -341,27 +323,50 @@ static void reapplyForConsoleUserChange(NSString *user) {
     });
 }
 
+static void handleSessionChange(const char *trigger, NSString *consoleUser) {
+    if (sessionReplay) {
+        // The Helper owns both the replay and the subsequent scale write.
+        // A fresh apply or reset may still have the pointer at native size.
+        sessionReplay([NSString stringWithUTF8String:trigger], consoleUser);
+        return;
+    }
+    if (consoleUser) {
+        reapplyForConsoleUserChange(consoleUser);
+    } else {
+        reapplySavedCape(trigger, NSUserName());
+    }
+    restoreSavedCursorScale(trigger);
+}
+
+static id observeSystemWake(void) {
+    return [NSWorkspace.sharedWorkspace.notificationCenter
+        addObserverForName:NSWorkspaceDidWakeNotification
+        object:nil
+        queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *notification) {
+            handleSessionChange("system-wake", nil);
+        }];
+}
+
 static void UserSpaceChanged(SCDynamicStoreRef	store, CFArrayRef changedKeys, void *info) {
     MMLog("========================================");
     MMLog("=== USER SPACE CHANGED EVENT ===");
     MMLog("========================================");
 
-    CFStringRef currentConsoleUser = SCDynamicStoreCopyConsoleUser(store, NULL, NULL);
+    NSString *user = CFBridgingRelease(SCDynamicStoreCopyConsoleUser(store, NULL, NULL));
 
-    MMLog("Console user: %s", currentConsoleUser ? [(__bridge NSString *)currentConsoleUser UTF8String] : "(null)");
+    MMLog("Console user: %s", user.UTF8String ?: "(null)");
     MMLog("Changed keys count: %ld", CFArrayGetCount(changedKeys));
 
-    if (!currentConsoleUser || CFEqual(currentConsoleUser, CFSTR("loginwindow"))) {
+    if (!user.length || [user isEqualToString:@"loginwindow"] || [user isEqualToString:@"(null)"]) {
         MMLog("Skipping - loginwindow or no user");
-        if (currentConsoleUser) CFRelease(currentConsoleUser);
         return;
     }
-
-    reapplyForConsoleUserChange((__bridge NSString *)currentConsoleUser);
-
-    restoreSavedCursorScale("console-user-change");
-
-    CFRelease(currentConsoleUser);
+    if (![user isEqualToString:NSUserName()]) {
+        MMLog("Skipping console change for another user");
+        return;
+    }
+    handleSessionChange("console-user-change", user);
 }
 
 void reconfigurationCallback(CGDirectDisplayID display,
@@ -380,9 +385,7 @@ void reconfigurationCallback(CGDirectDisplayID display,
     // The begin notification still describes the old display configuration.
     if (flags & kCGDisplayBeginConfigurationFlag) return;
 
-    reapplySavedCape("display-change", NSUserName());
-    // A temporary scale can survive if a subsequent write fails or is ignored.
-    restoreSavedCursorScale("display-change");
+    handleSessionChange("display-change", nil);
 }
 
 
@@ -481,8 +484,7 @@ const char *startSessionMonitorWithReplay(MCSessionReplayHandler replay) {
     MMLog("Session monitor | stage=subscribe-display-change status=%s CGError=%d",
           displayStatus == kCGErrorSuccess ? "ready" : "failed", displayStatus);
 
-    if (!replay) reapplySavedCape("helper-startup", NSUserName());
-    restoreSavedCursorScale("helper-startup");
+    if (!sessionReplay) handleSessionChange("helper-startup", nil);
 
     CFRunLoopAddSource(CFRunLoopGetMain(), rls, kCFRunLoopDefaultMode);
     // The main run loop retains the source, which in turn retains the store.

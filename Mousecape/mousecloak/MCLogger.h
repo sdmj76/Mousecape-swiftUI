@@ -15,6 +15,8 @@ void MCLoggerStart(void);
 
 /// Preserve the mousecloak CLI's normal console output.
 void MCLoggerEnableConsole(void);
+/// Keep debug file logging active when the CLI reserves stdout for data.
+void MCLoggerDisableConsole(void);
 
 BOOL MCLoggerIsEnabled(void);
 BOOL MCLoggerSetEnabled(BOOL enabled);

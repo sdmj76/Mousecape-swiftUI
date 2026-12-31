@@ -13,10 +13,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Returns NAN if the session scale cannot be read.
+/// Returns the current CGS session scale, or NAN if the read fails.
 extern float cursorScale(void);
+/// Reads the synchronized Mousecape preference, falling back to 1x.
 extern float defaultCursorScale(void);
-/// Returns YES only when the session reports the requested scale after writing.
+/// Writes only the CGS session scale and verifies its readback. This does not
+/// persist a preference. Even a NO result can mean the scale has changed.
 extern BOOL setCursorScale(float scale);
 
 NS_ASSUME_NONNULL_END

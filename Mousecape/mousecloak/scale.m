@@ -10,15 +10,18 @@
 #import "MCPrefs.h"
 #import "MCDefs.h"
 #import "CGSCursor.h"
-#import <float.h>
 #import <math.h>
 #import <Foundation/Foundation.h>
 
 static float readCursorScale(CGSConnectionID connection) {
+    if (connection == kCGSNullConnectionID) {
+        MMLog(RED "Cannot read cursor scale without a WindowServer connection" RESET);
+        return NAN;
+    }
     float value = NAN;
     CGError err = CGSGetCursorScale(connection, &value);
     if (err != kCGErrorSuccess || !isfinite(value) || value <= 0) {
-        MMLog(RED "Failed to read cursor scale (CGError %d, value %.3f)" RESET, err, value);
+        MMLog(RED "Failed to read cursor scale (CGError %d, value %.9g)" RESET, err, value);
         return NAN;
     }
     return value;
@@ -29,16 +32,23 @@ float cursorScale(void) {
 }
 
 float defaultCursorScale(void) {
-    float scale = [MCDefault(MCPreferencesCursorScaleKey) floatValue];
-    // Ensure scale is at least 1.0 (system only supports magnification, not shrinking)
-    if (!isfinite(scale) || scale < 1.0 || scale > 16)
-        scale = 1;
-    return scale;
+    CFPreferencesSynchronize((__bridge CFStringRef)kMCDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    id value = MCDefault(MCPreferencesCursorScaleKey);
+    if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) {
+        if (value) MMLog(YELLOW "Ignoring non-numeric cursor scale preference" RESET);
+        return 1.0f;
+    }
+    double scale = [value doubleValue];
+    if (!isfinite(scale) || scale < 1.0 || scale > 16.0) {
+        MMLog(YELLOW "Ignoring out-of-range cursor scale preference %.9g" RESET, scale);
+        return 1.0f;
+    }
+    return (float)scale;
 }
 
 BOOL setCursorScale(float dbl) {
     if (!isfinite(dbl) || dbl <= 0 || dbl > 16) {
-        MMLog(BOLD RED "Invalid cursor scale (must be 0 < scale <= 16)" RESET);
+        MMLog(BOLD RED "Invalid cursor scale %.9g (must be 0 < scale <= 16)" RESET, dbl);
         return NO;
     }
 
@@ -48,18 +58,23 @@ BOOL setCursorScale(float dbl) {
     // and only mirrored the System Settings "pointer size" slider, which is
     // cosmetic. Mousecape persists its own scale via MCPreferencesCursorScaleKey.
     CGSConnectionID connection = CGSMainConnectionID();
+    if (connection == kCGSNullConnectionID) {
+        MMLog(RED "Cannot set cursor scale %.9g without a WindowServer connection" RESET, dbl);
+        return NO;
+    }
     CGError err = CGSSetCursorScale(connection, dbl);
     if (err != kCGErrorSuccess) {
-        MMLog(RED "Failed to set cursor scale (CGError %d)!" RESET, err);
+        MMLog(RED "Failed to set cursor scale %.9g (CGError %d)" RESET, dbl, err);
         return NO;
     }
 
     float actual = readCursorScale(connection);
-    if (!isfinite(actual)) return NO;
-    if (fabsf(actual - dbl) > FLT_EPSILON * fmaxf(actual, dbl)) {
-        MMLog(RED "Cursor scale mismatch: requested %.6f, read %.6f" RESET, dbl, actual);
+    // Allow small differences when WindowServer quantizes the requested value.
+    float tolerance = 1e-4f * fmaxf(1.0f, fmaxf(actual, dbl));
+    if (!isfinite(actual) || fabsf(actual - dbl) > tolerance) {
+        MMLog(RED "Cursor scale verification failed | requested=%.9g readback=%.9g" RESET, dbl, actual);
         return NO;
     }
-    MMLog(GREEN "Cursor scale set to %.2fx" RESET, actual);
+    MMLog(GREEN "Cursor scale verified | requested=%.9g readback=%.9g" RESET, dbl, actual);
     return YES;
 }

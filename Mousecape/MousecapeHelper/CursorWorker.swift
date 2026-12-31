@@ -27,6 +27,18 @@ nonisolated enum CursorOperation: Codable, Equatable, Sendable {
         return false
     }
 
+    // The parent restores the scale after the worker exits, including when
+    // there was no theme to apply. Menu operations alone preserve session scale.
+    var scaleTrigger: String? {
+        switch self {
+        case .startup: return "helper-startup"
+        case .retry: return "startup-retry"
+        case .console: return "console-user-change"
+        case .replay: return "replay"
+        case .select, .appearance, .reset: return nil
+        }
+    }
+
     @MainActor func stillCurrent(_ selection: String?) -> Bool {
         switch self {
         case .startup(let identifier, let token):
