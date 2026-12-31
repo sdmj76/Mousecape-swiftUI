@@ -10,8 +10,8 @@
 #import "NSCursor_Private.h"
 #import "NSBitmapImageRep+ColorSpace.h"
 #import "MCDefs.h"
-#import "MCPrefs.h"
-#import "restore.h"
+#import "scale.h"
+#import <math.h>
 
 NSError *createCape(NSString *input, NSString *output, BOOL convert) {
     NSDictionary *cape;
@@ -310,26 +310,7 @@ NSDictionary *processedCapeWithIdentifier(NSString *identifier) {
     return dict;
 }
 
-BOOL dumpCursorsToFile(NSString *path, BOOL (^progress)(NSUInteger current, NSUInteger total)) {
-    MMLog("Dumping current cursors...");
-
-    float originalScale;
-    CGSGetCursorScale(CGSMainConnectionID(), &originalScale);
-
-    // Save and reset cursor scale preference to 1.0 so captured data
-    // is independent of the user's current cursor scale setting (e.g. 1.5x).
-    id originalScalePref = MCDefault(MCPreferencesCursorScaleKey);
-    MCSetDefault(@1.0, MCPreferencesCursorScaleKey);
-    CGSSetCursorScale(CGSMainConnectionID(), 1.0);
-    CGSHideCursor(CGSMainConnectionID());
-
-    // Cleanup block — restores cursor scale preference and CGS scale
-    void (^cleanup)(void) = ^{
-        CGSSetCursorScale(CGSMainConnectionID(), originalScale);
-        CGSShowCursor(CGSMainConnectionID());
-        MCSetDefault(originalScalePref, MCPreferencesCursorScaleKey);
-    };
-
+static NSDictionary *captureCurrentCursors(BOOL (^progress)(NSUInteger current, NSUInteger total)) {
     NSInteger total = 11 + 43;
     NSInteger current = 0;
 
@@ -340,10 +321,7 @@ BOOL dumpCursorsToFile(NSString *path, BOOL (^progress)(NSUInteger current, NSUI
         if (progress) {
             current = i;
 
-            if (!progress(current, total)) {
-                cleanup();
-                return NO;
-            }
+            if (!progress(current, total)) return nil;
         }
         MMLog("Gathering data for %s", key.UTF8String);
         NSDictionary *capeData = processedCapeWithIdentifier(key);
@@ -378,12 +356,9 @@ BOOL dumpCursorsToFile(NSString *path, BOOL (^progress)(NSUInteger current, NSUI
     // Start from 2: cursor 0 (Arrow) and 1 (IBeam) are already in defaultCursors[]
     for (int x = 2; x < 45; x++) {
         if (progress) {
-            current = i + x;
+            current = i + x - 2;
 
-            if (!progress(current, total)) {
-                cleanup();
-                return NO;
-            }
+            if (!progress(current, total)) return nil;
         }
         NSString *key = [@"com.apple.cursor." stringByAppendingFormat:@"%d", x];
         CoreCursorSet(CGSMainConnectionID(), x);
@@ -412,9 +387,31 @@ BOOL dumpCursorsToFile(NSString *path, BOOL (^progress)(NSUInteger current, NSUI
     cape[MCCursorDictionaryVersionKey] = @(MCCursorCreatorVersion);
     cape[MCCursorDictionaryMinimumVersionKey] = @(MCCursorParserVersion);
 
-    cleanup();
+    return cape;
+}
 
-    return MCWriteBinaryPlist(cape, path, NO);
+BOOL dumpCursorsToFile(NSString *path, BOOL (^progress)(NSUInteger current, NSUInteger total)) {
+    MMLog("Dumping current cursors...");
+
+    // CGS supplies the images. Leave the user's shared preference untouched.
+    float originalScale = cursorScale();
+    BOOL adjustScale = isfinite(originalScale) && originalScale != 1.0f && originalScale <= 16.0f;
+    CGSConnectionID cid = CGSMainConnectionID();
+    BOOL hidden = CGSHideCursor(cid) == kCGErrorSuccess;
+    NSDictionary *cape;
+    @try {
+        if (adjustScale) setCursorScale(1.0f);
+        cape = captureCurrentCursors(progress);
+    } @finally {
+        if (adjustScale) {
+            float current = cursorScale();
+            if (!isfinite(current) || fabsf(current - 1.0f) <= 1e-4f) {
+                setCursorScale(originalScale);
+            }
+        }
+        if (hidden) CGSShowCursor(cid);
+    }
+    return cape && MCWriteBinaryPlist(cape, path, NO);
 }
 
 extern void exportCape(NSDictionary *cape, NSString *destination) {

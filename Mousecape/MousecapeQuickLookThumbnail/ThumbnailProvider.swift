@@ -2,24 +2,102 @@ import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
+import OSLog
 @preconcurrency import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
 private struct HandlerBox: @unchecked Sendable {
-    let call: (QLThumbnailReply?, Error?) -> Void
+    let handler: (QLThumbnailReply?, Error?) -> Void
+
+    @MainActor func call(_ reply: QLThumbnailReply?, _ error: Error?) {
+        if Task.isCancelled { handler(nil, CancellationError()) }
+        else { handler(reply, error) }
+    }
+}
+
+// QLThumbnailProvider has no cancellation callback. Supersede identical
+// requests only, keeping different sizes and files independent.
+private final class ThumbnailTasks: @unchecked Sendable {
+    struct Key: Hashable, Sendable {
+        let url: URL
+        let maximum, minimum: CGSize
+        let scale: CGFloat
+    }
+
+    private let lock = NSLock()
+    private var tasks: [Key: (id: UUID, task: Task<Void, Never>)] = [:]
+
+    func start(_ key: Key, work: @escaping @Sendable () async -> Void) {
+        let id = UUID()
+        let previous = lock.withLock {
+            let task = Task.detached(priority: .userInitiated) { [weak self] in
+                await work()
+                self?.finish(key, id: id)
+            }
+            return tasks.updateValue((id, task), forKey: key)
+        }
+        previous?.task.cancel()
+    }
+
+    private func finish(_ key: Key, id: UUID) {
+        lock.withLock {
+            if tasks[key]?.id == id { tasks[key] = nil }
+        }
+    }
+
+    deinit { for entry in tasks.values { entry.task.cancel() } }
 }
 
 final class ThumbnailProvider: QLThumbnailProvider {
+    private let requests = ThumbnailTasks()
+
     override func provideThumbnail(for request: QLFileThumbnailRequest, _ handler: @escaping (QLThumbnailReply?, Error?) -> Void) {
-        let handlerBox = HandlerBox(call: handler)
-        DispatchQueue.global(qos: .userInitiated).async { [handlerBox] in
-            let image: CGImage
-            if let parsed = try? WindowsCursorParser.parse(fileURL: request.fileURL) {
-                image = Self.firstFrameImage(from: parsed)
-            } else {
-                image = Self.fallbackImage(for: request.fileURL)
+        let handlerBox = HandlerBox(handler: handler)
+        let url = request.fileURL
+        let maximum = request.maximumSize
+        let minimum = request.minimumSize
+        let scale = request.scale
+        requests.start(.init(url: url, maximum: maximum, minimum: minimum, scale: scale)) {
+            guard !Task.isCancelled else { return await handlerBox.call(nil, nil) }
+            if CapeArchiveQuickLookSupport.isCapeArchiveFile(url) {
+                let side = min(maximum.width, maximum.height)
+                guard side.isFinite, side > 0, scale.isFinite, scale > 0,
+                      maximum.width >= minimum.width, maximum.height >= minimum.height else {
+                    await MainActor.run { handlerBox.call(nil, nil) }
+                    return
+                }
+                // Request a context in points and budget the source bitmap in pixels.
+                let pixels = Int(min(1024, max(1, (side * scale).rounded(.up))))
+                let collage = try? await CapeArchiveQuickLookSupport.shared.thumbnail(at: url, pixels: pixels)
+                guard !Task.isCancelled else { return await handlerBox.call(nil, nil) }
+                let size = CGSize(width: max(side, minimum.width), height: max(side, minimum.height))
+                let icon: CGImage
+                if let collage {
+                    icon = collage
+                } else {
+                    icon = await Self.fallbackImage(for: url)
+                }
+                // Quick Look invokes this block on its own reply queue, outside MainActor.
+                let draw: @Sendable (CGContext) -> Bool = { context in
+                    CapeArchiveQuickLookSupport.drawThumbnail(icon, in: context)
+                }
+                await MainActor.run {
+                    let reply = QLThumbnailReply(contextSize: size, drawing: draw)
+                    let logger = Logger(subsystem: "com.sdmj76.Mousecape.QuickLookThumbnail", category: "Thumbnail")
+                    logger.info("Archive thumbnail: \(pixels) px, fallback: \(collage == nil)")
+                    handlerBox.call(reply, nil)
+                }
+                return
             }
 
+            let image: CGImage
+            if let firstFrame = try? WindowsCursorParser.parseFirstFrame(fileURL: url) {
+                image = firstFrame
+            } else {
+                image = await Self.fallbackImage(for: url)
+            }
+
+            guard !Task.isCancelled else { return await handlerBox.call(nil, nil) }
             let finalImage = Self.trimForegroundBounds(from: image) ?? image
 
             // Write to temporary PNG and let the system render it natively
@@ -28,27 +106,17 @@ final class ThumbnailProvider: QLThumbnailProvider {
                 .appendingPathExtension("png")
 
             guard Self.writePNG(finalImage, to: tempURL) else {
-                DispatchQueue.main.async {
-                    handlerBox.call(nil, nil)
-                }
-                return
+                return await handlerBox.call(nil, nil)
             }
 
-            let reply = QLThumbnailReply(imageFileURL: tempURL)
-            DispatchQueue.main.async {
-                handlerBox.call(reply, nil)
+            await MainActor.run {
+                handlerBox.call(QLThumbnailReply(imageFileURL: tempURL), nil)
             }
 
             DispatchQueue.global().asyncAfter(deadline: .now() + 30) {
                 try? FileManager.default.removeItem(at: tempURL)
             }
         }
-    }
-
-    private static func firstFrameImage(from parsed: WindowsCursorParseResult) -> CGImage {
-        guard parsed.frameCount > 1 else { return parsed.image }
-        let cropRect = CGRect(x: 0, y: 0, width: parsed.width, height: parsed.height)
-        return parsed.image.cropping(to: cropRect) ?? parsed.image
     }
 
     private static func writePNG(_ image: CGImage, to url: URL) -> Bool {
@@ -61,7 +129,7 @@ final class ThumbnailProvider: QLThumbnailProvider {
         return CGImageDestinationFinalize(dest)
     }
 
-    private static func fallbackImage(for fileURL: URL) -> CGImage {
+    @MainActor private static func fallbackImage(for fileURL: URL) -> CGImage {
         let icon = NSWorkspace.shared.icon(forFile: fileURL.path)
         icon.size = NSSize(width: 256, height: 256)
         if let cg = icon.cgImage(forProposedRect: nil, context: nil, hints: nil) {

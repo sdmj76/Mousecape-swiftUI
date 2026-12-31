@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import ServiceManagement
 
 // MARK: - Menu Bar Visibility State
 
@@ -44,74 +43,6 @@ class MenuBarState {
     }
 }
 
-// MARK: - IPC Preparation / Recovery
-
-/// Shared IPC preparation for Helper-initiated applies. A cold capability probe is
-/// run on a background task so it never blocks the menu bar or an appearance
-/// switch on the main thread.
-@MainActor
-enum HelperIPCPreparation {
-    private static var lastRecoveryAttempt: TimeInterval?
-
-    static func prepareIfNeeded(for capePath: String) async {
-        let cachedStatus = MCIPCachedRegistrationStatus()
-        if let cachedStatus {
-            // Verified and permanent failures need no preparation. Transient
-            // failures may be retried, but only for capes that need the result.
-            if cachedStatus.hasPrefix("verified-") { return }
-            if cachedStatus != "connection-unavailable" && cachedStatus != "readback-failed" {
-                return
-            }
-        }
-
-        // The plist can be large; keep the inspection off the main thread too.
-        let hasLongAnimation = await Task.detached(priority: .utility) {
-            MCCapeContainsLongAnimationAtPath(capePath)
-        }.value
-        guard hasLongAnimation else { return }
-
-        if cachedStatus == nil {
-            await runPreparation(forceRecheck: false)
-            return
-        }
-
-        // A menu/appearance apply is a user-visible action, so it may also recover
-        // a transient probe failure. Throttle it so repeated applies do not probe
-        // WindowServer every time; unsupported-interface is permanent.
-        // Wall-clock time is intentional: systemUptime pauses during sleep, which
-        // would suppress the first recovery attempt after waking from a long sleep.
-        let now = Date().timeIntervalSinceReferenceDate
-        if let lastRecoveryAttempt = lastRecoveryAttempt, now - lastRecoveryAttempt < 30 {
-            return
-        }
-        lastRecoveryAttempt = now
-        debugLog("IPC recovery probe | previous_status=\(cachedStatus ?? "unknown") trigger=apply")
-        await runPreparation(forceRecheck: true)
-    }
-
-    private static func runPreparation(forceRecheck: Bool) async {
-        await Task.detached(priority: .utility) {
-            if forceRecheck {
-                MCIPCRegistrationStatus(true)
-            } else {
-                MCIPCPrepareForLongAnimations()
-            }
-        }.value
-    }
-
-    /// Reapply the currently selected cape after a successful capability retry.
-    /// Only long-animation capes need this; short capes are unaffected by the
-    /// 24-frame compatibility path.
-    static func reapplyCurrentCapeIfNeeded(reason: String) {
-        guard MCIPCachedRegistrationStatus()?.hasPrefix("verified-") == true else { return }
-        guard let path = appliedCapePathForUser(NSUserName()),
-              MCCapeContainsLongAnimationAtPath(path) else { return }
-
-        let success = path.withCString { ApplyCapeAtPathReapply($0) }
-        debugLog("IPC recovery reapply | reason=\(reason) file=\(path) status=\(success ? "success" : "failed")")
-    }
-}
-
 // MARK: - Automatic Appearance Cape Switching
 
 @MainActor
@@ -123,7 +54,7 @@ final class AppearanceCapeSwitcher: NSObject {
         case dark
     }
 
-    private struct Configuration {
+    private struct Configuration: Equatable {
         let isEnabled: Bool
         let lightIdentifier: String?
         let darkIdentifier: String?
@@ -185,7 +116,10 @@ final class AppearanceCapeSwitcher: NSObject {
     }
 
     @objc private func systemAppearanceChanged() {
-        applyMatchingCape(reason: "system appearance changed")
+        cancelPendingApply()
+        CursorWorkQueue.shared.checkAppearanceWhenIdle { [weak self] in
+            self?.applyMatchingCape(reason: "system appearance changed")
+        }
     }
 
     func cancelPendingApply() {
@@ -199,73 +133,23 @@ final class AppearanceCapeSwitcher: NSObject {
             return
         }
 
-        guard let target = resolvedTarget(from: configuration, for: currentAppearanceSlot) else {
-            debugLog("Appearance cape switcher skipped (\(reason)): no configured cape is available")
-            return
-        }
-
-        let currentIdentifier = readString(forKey: "MCAppliedCursor")
-        guard currentIdentifier != target.identifier else {
-            debugLog("Appearance cape switcher skipped (\(reason)): \(target.identifier) is already applied")
-            return
-        }
-
+        let slot = currentAppearanceSlot
+        let choices = slot == .dark
+            ? [configuration.darkIdentifier, configuration.lightIdentifier]
+            : [configuration.lightIdentifier, configuration.darkIdentifier]
         applyToken += 1
         let token = applyToken
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await HelperIPCPreparation.prepareIfNeeded(for: target.path)
-
-            // A newer appearance/preferences event supersedes this task.
-            guard self.applyToken == token else { return }
-
-            // The appearance or the selected cape may have changed while the
-            // background preparation was running; only apply the still-current target.
-            let latestConfiguration = self.readConfiguration()
-            guard latestConfiguration.isEnabled,
-                  let latestTarget = self.resolvedTarget(from: latestConfiguration, for: self.currentAppearanceSlot),
-                  latestTarget.identifier == target.identifier,
-                  self.readString(forKey: "MCAppliedCursor") != latestTarget.identifier else {
-                return
+        Task { [weak self] in
+            let candidate = await Task.detached { CapeMetadata.preferredIdentifier(choices) }.value
+            guard let self, self.applyToken == token, let target = candidate else { return }
+            CursorWorkQueue.shared.enqueue(.appearance(identifier: target), isCurrent: { [weak self] in
+                guard let self, self.applyToken == token else { return false }
+                return self.readConfiguration() == configuration && self.currentAppearanceSlot == slot &&
+                    self.readString(forKey: "MCAppliedCursor") != target
+            }) { result in
+                debugLog("Appearance cape switcher | target=\(target) reason=\(reason) result=\(result)")
             }
-
-            // A different cape needs fresh mode (reset + backup), matching the
-            // main app's identifier-based dispatch. Reapply is reserved for the
-            // same cape (Helper startup/session replay).
-            let success = latestTarget.path.withCString { ApplyCapeAtPath($0) }
-            debugLog("Appearance cape switcher applied \(latestTarget.identifier) (\(reason)): \(success ? "success" : "failed")")
         }
-    }
-
-    private func resolvedTarget(from configuration: Configuration, for slot: AppearanceSlot) -> (identifier: String, path: String)? {
-        let primaryIdentifier = slot == .dark ? configuration.darkIdentifier : configuration.lightIdentifier
-        if let target = targetCape(for: primaryIdentifier) {
-            return target
-        }
-
-        let fallbackIdentifier = slot == .dark ? configuration.lightIdentifier : configuration.darkIdentifier
-        return targetCape(for: fallbackIdentifier)
-    }
-
-    private func targetCape(for identifier: String?) -> (identifier: String, path: String)? {
-        guard let identifier = identifier,
-              !identifier.isEmpty,
-              !identifier.contains("/"),
-              !identifier.contains(".."),
-              let capesDirectory = capesDirectory
-        else { return nil }
-
-        let capeURL = capesDirectory
-            .appendingPathComponent(identifier, isDirectory: false)
-            .appendingPathExtension("cape")
-            .standardizedFileURL
-        let directoryPath = capesDirectory.standardizedFileURL.path
-
-        guard capeURL.path.hasPrefix(directoryPath + "/"),
-              FileManager.default.fileExists(atPath: capeURL.path)
-        else { return nil }
-
-        return (identifier, capeURL.path)
     }
 
     private var currentAppearanceSlot: AppearanceSlot {
@@ -274,12 +158,6 @@ final class AppearanceCapeSwitcher: NSObject {
         }
 
         return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
-    }
-
-    private var capesDirectory: URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Mousecape", isDirectory: true)
-            .appendingPathComponent("capes", isDirectory: true)
     }
 
     private func readConfiguration() -> Configuration {
@@ -317,7 +195,6 @@ final class AppearanceCapeSwitcher: NSObject {
 
 // MARK: - App
 
-@main
 struct MousecapeHelperApp: App {
     @NSApplicationDelegateAdaptor(HelperAppDelegate.self) var appDelegate
     @StateObject private var cursorState = CursorState()
@@ -332,6 +209,9 @@ struct MousecapeHelperApp: App {
                     // Refresh state when menu opens
                     cursorState.refresh()
                 }
+        }
+        .onChange(of: menuBarState.isVisible) { _, _ in
+            cursorState.refresh()
         }
     }
 }
@@ -358,18 +238,6 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // Prewarm the high-frame-rate capability detection before the initial theme
-        // apply when the saved cape actually needs it. Menu and appearance applies
-        // prepare on demand in the background via HelperIPCPreparation.
-        let capabilityPrewarm = Task.detached(priority: .utility) {
-            if let cached = MCIPCachedRegistrationStatus() { return cached }
-            guard let savedCape = appliedCapePathForUser(NSUserName()),
-                  MCCapeContainsLongAnimationAtPath(savedCape) else {
-                return "not-needed"
-            }
-            return MCIPCRegistrationStatus(false)
-        }
-
         DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(handleDebugModeChanged),
@@ -385,40 +253,49 @@ class HelperAppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
 
-        Task { @MainActor [weak self] in
-            let capability = await capabilityPrewarm.value
-            guard let self else { return }
-            debugLog("Helper IPC capability | status=\(capability)")
-
-            // Start session monitoring (this also applies the saved theme at startup)
-            // only after the capability result is cached.
-            self.sessionMonitorStatus = String(cString: startSessionMonitor())
-            debugLog("Helper startup | session_monitor=\(self.sessionMonitorStatus)")
-
-            AppearanceCapeSwitcher.shared.start()
-
-            // WindowServer may not be reachable yet on an early login, and a
-            // readback check can also fail transiently. Retry recoverable failures
-            // in the background, then reapply the current cape so this session is
-            // not stuck on the 24-frame compatibility copy.
-            if capability == "connection-unavailable" || capability == "readback-failed" {
-                Task.detached(priority: .utility) {
-                    for _ in 0..<3 {
-                        try? await Task.sleep(nanoseconds: 3_000_000_000)
-                        let retry = MCIPCRegistrationStatus(true)
-                        if retry.hasPrefix("verified-") {
-                            await MainActor.run {
-                                HelperIPCPreparation.reapplyCurrentCapeIfNeeded(reason: "ipc-retry-success")
-                            }
-                            break
-                        }
-                        if retry != "connection-unavailable" && retry != "readback-failed" {
-                            break
-                        }
-                    }
-                }
+        sessionMonitorStatus = String(cString: startSessionMonitorWithReplay { @Sendable trigger, consoleUser in
+            // CoreGraphics can deliver display callbacks off the main thread.
+            Task { @MainActor in
+                let operation = consoleUser.map { CursorOperation.console(user: $0) } ?? .replay
+                debugLog("Session apply | trigger=\(trigger) stage=queued")
+                CursorWorkQueue.shared.enqueue(operation, trigger: trigger)
             }
+        })
+        debugLog("Helper startup | session_monitor=\(sessionMonitorStatus)")
+
+        let generation = CursorWorkQueue.shared.selectionGeneration
+        let selection = MCWorkerSelection()
+        let resetToken = MCExplicitResetToken()
+        let startup = CursorOperation.startup(identifier: selection, resetToken: resetToken)
+        CursorWorkQueue.shared.enqueue(startup, isCurrent: {
+            CursorWorkQueue.shared.selectionGeneration == generation && startup.stillCurrent(MCWorkerSelection())
+        }, completion: { [weak self] result in
+            AppearanceCapeSwitcher.shared.start()
+            if let retry = startup.recovery(after: result) {
+                self?.scheduleRecovery(retry, generation: generation, attempts: 3)
+            }
+        })
+    }
+
+    // An early login may have no usable WindowServer connection. Each retry
+    // probes in its own process and replays only after a verified result.
+    private func scheduleRecovery(_ retry: CursorOperation, generation: UInt, attempts: Int) {
+        guard attempts > 0 else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            CursorWorkQueue.shared.enqueue(retry, isCurrent: {
+                CursorWorkQueue.shared.selectionGeneration == generation && retry.stillCurrent(MCWorkerSelection())
+            }, completion: { result in
+                if result == .retryIPC { self?.scheduleRecovery(retry, generation: generation, attempts: attempts - 1) }
+            })
         }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let waiting = CursorWorkQueue.shared.finishIfBusy {
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return waiting ? .terminateLater : .terminateNow
     }
 
     @objc private func handleDebugModeChanged() {

@@ -1,5 +1,31 @@
 [Back to README](../README.md) · English | [中文](RELEASE_NOTES_zh.md)
 
+### v1.3.2 - Happy New Year! Compact .capez Sharing, Quick Look and Performance
+
+Happy New Year 2027!
+
+**What's New**
+
+- **Upgraded `.capez` sharing format** — Exporting a theme now saves a compact `.capez` compressed file—for example, the sample Kiriko theme shrinks from 9.8 MB to 1.8 MB, about 82% smaller. Existing `.cape` files can still be imported.
+- **Finder Quick Look and thumbnails for `.capez`** — `.capez` files now show a multi-cursor thumbnail in Finder, and pressing Space opens a Quick Look preview of the theme and its animated cursors.
+- **Full-frame animations on macOS 14 Sonoma** — Expanded playback beyond 24 frames (up to 512 frames) to Apple silicon Macs running macOS 14 Sonoma when the automatic check passes.
+
+**Improvements**
+
+- **Lower memory usage** — Preview animations automatically pause while the main app window is hidden or obscured.
+- **Faster `.ani` Finder thumbnails** — Thumbnail generation for Windows `.ani` cursors now decodes only the first frame for faster rendering and lower memory use.
+- **Adaptive layouts** — Cursor preview grids on **Home** and controls in **Settings** now adapt and wrap automatically to fit narrower windows and longer localizations.
+
+**Bug Fixes**
+
+- **Fixed unexpected cursor magnification on display changes** — Fixed an issue where changing display configurations could leave the cursor larger than the saved scale.
+- **Editor undo and slider fixes** — Fixed undo/redo for hotspots, speeds and cursor types as well as saving after interrupted slider drags. Empty themes without cursor images can no longer be applied or exported.
+- **Stricter import validation and safer saves** — Strengthened format and size checks when importing `.cape`, `.capez`, `.cur` and `.ani` files to prevent corrupted imports or overwriting existing themes.
+
+> **Compatibility Warning** — Starting with v1.3.2, Mousecape exports themes in `.capez` format only (existing `.cape` files can still be imported). Older versions of Mousecape cannot import `.capez` files.
+
+---
+
 ### v1.3.1 - Drag-and-Drop Windows Imports and Smoother Navigation
 
 **What's New**

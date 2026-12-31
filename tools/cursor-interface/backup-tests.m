@@ -26,15 +26,16 @@ static BOOL fallback, failWrite, changeInterval;
 static NSString *const arrow = @"com.apple.coregraphics.Arrow";
 static NSString *const waitCursor = @"com.apple.coregraphics.Wait";
 
-static BOOL hidden, failHide, failUnregister;
-static int hides, shows, coreUpdates;
+static BOOL hidden, failHide, failUnregister, failScaleRead, throwDuringReset;
+static int hides, shows, coreUpdates, scaleWrites;
+static int selectionClears, explicitResets;
 static float scale = 2.0f;
 static NSNumber *scalePref;
 
 BOOL MCLoggerShouldLog(void) { return NO; }
 void MCLoggerWrite(const char *format, ...) {}
 NSURL *MCSessionBackupDirectory(void) { return directory; }
-CGSConnectionID CGSMainConnectionID(void) { return 0; }
+CGSConnectionID CGSMainConnectionID(void) { return 1; }
 CGError CGSHideCursor(CGSConnectionID cid) {
     assert(!hidden);
     hides++;
@@ -48,11 +49,14 @@ CGError CGSShowCursor(CGSConnectionID cid) {
     return kCGErrorSuccess;
 }
 CGError CGSGetCursorScale(CGSConnectionID cid, float *value) {
+    if (failScaleRead) return kCGErrorFailure;
     *value = scale;
     return kCGErrorSuccess;
 }
 CGError CGSSetCursorScale(CGSConnectionID cid, float value) {
     assert(hidden || failHide);
+    assert(value == 1.0f || value == 2.0f);
+    scaleWrites++;
     scale = value;
     return kCGErrorSuccess;
 }
@@ -61,10 +65,13 @@ id MCDefault(NSString *key) {
 }
 void MCSetDefaultFor(id value, NSString *key, NSString *user, NSString *host) {
     assert(hidden || failHide);
-    if ([key isEqual:MCPreferencesCursorScaleKey]) scalePref = value;
+    assert(![key isEqual:MCPreferencesCursorScaleKey]);
+    if ([key isEqual:MCPreferencesAppliedCursorKey] && !value) selectionClears++;
+    if ([key isEqual:@"MCExplicitResetToken"] && [value length]) explicitResets++;
 }
 CGError CoreCursorUnregisterAll(CGSConnectionID cid) {
-    assert((hidden || failHide) && scale == 1.0f);
+    assert((hidden || failHide) && scale == (failScaleRead ? 2.0f : 1.0f));
+    if (throwDuringReset) [NSException raise:@"TestReset" format:@"Simulated reset failure"];
     return failUnregister ? kCGErrorFailure : kCGErrorSuccess;
 }
 CGError CoreCursorSet(CGSConnectionID cid, CGSCursorID cursorID) {
@@ -132,17 +139,22 @@ static void testResetVisibility(void) {
     scalePref = @1.5;
     resetAllCursors();
     assert(!hidden && hides == 1 && shows == 1 && coreUpdates > 0);
+    assert(selectionClears == 1 && explicitResets == 1);
     assert(!MCBackupExists(savedArrow) && [registry[arrow][@"frames"] integerValue] == 1);
 
     // During a fresh apply the outer caller keeps the cursor hidden until registration ends.
     hidden = YES;
-    MCResetAllCursorsWhileHidden();
+    BOOL cleared = MCResetAllCursorsWhileHidden();
+    assert(cleared && selectionClears == 2 && explicitResets == 1);
     assert(hidden && hides == 1 && shows == 1);
-    hidden = NO;
 
     failUnregister = YES;
+    cleared = MCResetAllCursorsWhileHidden();
+    assert(!cleared && selectionClears == 2 && explicitResets == 1);
+    hidden = NO;
     resetAllCursors();
     assert(!hidden && hides == 2 && shows == 2);
+    assert(selectionClears == 2 && explicitResets == 2);
     failUnregister = NO;
 
     failHide = YES;
@@ -151,7 +163,23 @@ static void testResetVisibility(void) {
     assert(!hidden && hides == 3 && shows == 2 && coreUpdates > 0);
     assert(scale == 2.0f && [scalePref isEqual:@1.5]);
     failHide = NO;
-    puts("PASS: standalone and nested resets, including unregister and hide failures");
+
+    failScaleRead = YES;
+    scaleWrites = 0;
+    resetAllCursors();
+    assert(!hidden && scaleWrites == 0 && selectionClears == 4);
+    failScaleRead = NO;
+
+    throwDuringReset = YES;
+    @try {
+        resetAllCursors();
+        assert(0);
+    } @catch (NSException *exception) {
+        assert([exception.name isEqual:@"TestReset"]);
+    }
+    throwDuringReset = NO;
+    assert(!hidden && scaleWrites == 2 && scale == 2.0f);
+    puts("PASS: standalone and nested resets, failed reads, visibility and exception cleanup");
 }
 
 int main(int argc, char **argv) {

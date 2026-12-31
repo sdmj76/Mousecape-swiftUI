@@ -12,7 +12,8 @@ summarize_log() {
         apply && /Full-frame fallback \|/ && !reason { reason=$0 }
         apply && /WindowServer readback \| cursor=com.apple.coregraphics.Arrow status=/ { arrow=$0 }
         apply && /WindowServer readback \| cursor=com.apple.coregraphics.IBeam status=/ { ibeam=$0 }
-        apply && /Long animations applied:/ { summary=$0 }
+        apply && /Long animations \(capability\):|Long animations applied:/ { summary=$0 }
+        apply && /path=CoreGraphics-fallback .*status=success/ { reason=$0 }
         END {
             if (probe) print probe
             if (apply) print apply

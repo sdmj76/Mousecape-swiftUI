@@ -41,7 +41,8 @@ static NSData *copyImageBytes(uint64_t address, size_t length) {
         (mach_vm_address_t)data.mutableBytes, &copied) == KERN_SUCCESS && copied == length ? data : nil;
 }
 
-static NSData *copyFunctionStarts(void *imageBase) {
+static NSData *copyFunctionStarts(void *imageBase, BOOL *absent) {
+    *absent = NO;
     uint64_t base = (uintptr_t)imageBase;
     NSData *headerBytes = copyImageBytes(base, sizeof(struct mach_header_64));
     struct mach_header_64 header = {0};
@@ -52,19 +53,36 @@ static NSData *copyFunctionStarts(void *imageBase) {
     if (!commands) return nil;
     NativeCursorFunctionStartsLocation location = {0};
     if (!NativeCursorFindFunctionStarts(headerBytes.bytes, headerBytes.length,
-        commands.bytes, commands.length, base, &location)) return nil;
+        commands.bytes, commands.length, base, &location)) {
+        *absent = location.absent;
+        return nil;
+    }
     return copyImageBytes(location.address, location.length);
 }
 
 // Structural matching is independent of the OS build. Prefer individual Mach-O
 // function starts; unwind ranges are only a fallback when that table is absent.
-static BOOL matchesLayout(void *address, const char *name, const uint8_t *bytes,
-                          size_t length, const char *digest, NSData *functionStarts) {
+// A positive table extent is authoritative, even for an exact prefix.
+// In particular, added instructions must not be mistaken for padding.
+static BOOL reviewedExtent(const NativeCursorProfile *profile, NSData *starts, void *base,
+                           void *address, size_t expected) {
+    size_t extent = 0;
+    if (!NativeCursorFunctionStartsLength(starts.bytes, starts.length, (uintptr_t)base,
+            (uintptr_t)address, &extent) || extent < expected || extent - expected > 12) return NO;
+    size_t extra = extent - expected;
+    NSData *tail = extra ? copyImageBytes((uintptr_t)address + expected, extra) : nil;
+    return NativeCursorExtentMatches(profile, (uintptr_t)address, expected, extent,
+                                     tail.bytes, tail.length);
+}
+
+static BOOL verifiedBoundary(void *address, const char *name, size_t length, NSData *functionStarts,
+                             const NativeCursorProfile *profile, BOOL legacy) {
     Dl_info symbol;
     if (!dladdr(address, &symbol) || symbol.dli_saddr != address || !symbol.dli_sname ||
         strcmp(symbol.dli_sname, name)) return NO;
     uintptr_t start = (uintptr_t)address;
     if (functionStarts) {
+        if (legacy) return reviewedExtent(profile, functionStarts, symbol.dli_fbase, address, length);
         if (!NativeCursorFunctionStartsMatch(functionStarts.bytes, functionStarts.length,
             (uintptr_t)symbol.dli_fbase, start, length)) return NO;
     } else {
@@ -75,7 +93,7 @@ static BOOL matchesLayout(void *address, const char *name, const uint8_t *bytes,
             unw_set_reg(&cursor, UNW_REG_IP, start + 4) || unw_get_proc_info(&cursor, &bounds) ||
             bounds.start_ip != start || bounds.end_ip != start + length) return NO;
     }
-    return NativeCursorLayoutDigestMatches(bytes, length, digest);
+    return YES;
 }
 
 static const char *resolveNativeCursorRegistration(void *library) {
@@ -91,8 +109,13 @@ static const char *resolveNativeCursorRegistration(void *library) {
         if (!dladdr(entry, &image)) continue;
         if (!copyCode(entry, p->entryLength, entryCode) ||
             !NativeCursorEntryLayoutMatches(p, entryCode, p->entryLength)) continue;
-        NSData *functionStarts = copyFunctionStarts(image.dli_fbase);
-        BOOL structural = matchesLayout(entry, entryName, entryCode, p->entryLength, p->layout->entry, functionStarts);
+        BOOL absent = NO;
+        NSData *functionStarts = copyFunctionStarts(image.dli_fbase, &absent);
+        if (!functionStarts && !absent) continue;
+        BOOL legacy = !strcmp(entryName, "SLSRegisterCursorWithImages");
+        BOOL entryOK = verifiedBoundary(entry, entryName, p->entryLength, functionStarts, p, legacy);
+        if (legacy && !entryOK) continue;
+        BOOL structural = entryOK && NativeCursorLayoutDigestMatches(entryCode, p->entryLength, p->layout->entry);
         BOOL exact = NativeCursorCodeMatches(entryCode, p->entryLength, p->entrySHA256);
         if (!structural && !exact) continue;
 
@@ -103,18 +126,22 @@ static const char *resolveNativeCursorRegistration(void *library) {
             portImage.dli_fbase != image.dli_fbase || sendImage.dli_fbase != image.dli_fbase ||
             !copyCode(port, p->connectionLength, portCode) || !copyCode(send, p->ipcLength, ipcCode)) continue;
 
-        structural = structural &&
-            matchesLayout(port, "CGSGetConnectionPortById", portCode, p->connectionLength, p->layout->connection, functionStarts) &&
-            matchesLayout(send, "_CGSRegisterCursorImages", ipcCode, p->ipcLength, p->layout->ipc, functionStarts);
+        BOOL targetsOK =
+            verifiedBoundary(port, "CGSGetConnectionPortById", p->connectionLength, functionStarts, p, legacy) &&
+            verifiedBoundary(send, "_CGSRegisterCursorImages", p->ipcLength, functionStarts, p, legacy);
+        if (legacy && !targetsOK) continue;
+        structural = structural && targetsOK &&
+            NativeCursorLayoutDigestMatches(portCode, p->connectionLength, p->layout->connection) &&
+            NativeCursorLayoutDigestMatches(ipcCode, p->ipcLength, p->layout->ipc);
         if (!structural && !(exact &&
             NativeCursorCodeMatches(portCode, p->connectionLength, p->connectionSHA256) &&
             NativeCursorCodeMatches(ipcCode, p->ipcLength, p->ipcSHA256))) continue;
 
         MCLoggerWrite("Full-frame probe | stage=resolve-ipc-targets match=%s family=%s reference=%s entry=%s boundaries=%s",
                       structural ? "structure" : "exact",
-                      !strcmp(entryName, "SLSRegisterCursorWithImages") ? "legacy-images" : "images2",
+                      legacy ? "legacy-images" : "images2",
                       p->referenceBuild, entryName,
-                      structural ? (functionStarts ? "function-starts" : "unwind") : "fingerprint");
+                      (legacy || structural) ? (functionStarts ? "function-starts" : "unwind") : "fingerprint");
         connectionPort = (ConnectionPort)port;
         registerIPC = (RegisterIPC)send;
         return "available";
@@ -148,11 +175,18 @@ BOOL NativeCursorSupportsFullFrames(void) {
 }
 
 BOOL NativeCursorFunctionLength(const void *function, size_t *length) {
+    BOOL absent = NO;
+    return NativeCursorFunctionBounds(function, length, &absent);
+}
+
+BOOL NativeCursorFunctionBounds(const void *function, size_t *length, BOOL *tableAbsent) {
+    if (!tableAbsent) return NO;
+    *tableAbsent = NO;
 #if defined(__arm64__)
     if (!function || !length) return NO;
     Dl_info image = {0};
     if (!dladdr(function, &image) || !image.dli_fbase) return NO;
-    NSData *functionStarts = copyFunctionStarts(image.dli_fbase);
+    NSData *functionStarts = copyFunctionStarts(image.dli_fbase, tableAbsent);
     if (!functionStarts) return NO;
     return NativeCursorFunctionStartsLength(functionStarts.bytes, functionStarts.length,
         (uintptr_t)image.dli_fbase, (uintptr_t)function, length);

@@ -37,6 +37,7 @@
 		DE3661FE2EFAAAB600D94521 /* EditOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661F32EFAAAB600D94521 /* EditOverlayView.swift */; };
 		DE3661FF2EFAAAB600D94521 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661EC2EFAAAB600D94521 /* AppState.swift */; };
 		DE3662002EFAAAB600D94521 /* CursorLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661EE2EFAAAB600D94521 /* CursorLibrary.swift */; };
+		7C010A372F3B000000000002 /* CapeFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C010A372F3B000000000001 /* CapeFile.swift */; };
 		DE3662012EFAAAB600D94521 /* MousecapeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661F92EFAAAB600D94521 /* MousecapeApp.swift */; };
 		DE3662022EFAAAB600D94521 /* CapeContextMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661F12EFAAAB600D94521 /* CapeContextMenu.swift */; };
 		DE3662032EFAAAB600D94521 /* GlassEffectContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661E92EFAAAB600D94521 /* GlassEffectContainer.swift */; };
@@ -55,6 +56,15 @@
 		DE53D4032F3B398800011C1F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DE53D4022F3B398800011C1F /* Localizable.xcstrings */; };
 		DE654C422F0A6DB40025E5A0 /* WindowsINFParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE654C412F0A6DB40025E5A0 /* WindowsINFParser.swift */; };
 		DE6B14B42F0512EE00742257 /* WindowsCursorParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE6B14B32F0512EE00742257 /* WindowsCursorParser.swift */; };
+		DE901B962FE249FC00D501C3 /* CapeArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE901B952FE249FC00D501C3 /* CapeArchive.swift */; };
+		EC0A55080000000000000001 /* CapeArchive+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0A55070000000000000001 /* CapeArchive+App.swift */; };
+		EC0A55080000000000000002 /* AppEnums.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661EB2EFAAAB600D94521 /* AppEnums.swift */; };
+		EC0A55080000000000000003 /* CapeArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE901B952FE249FC00D501C3 /* CapeArchive.swift */; };
+		EC0A55080000000000000004 /* CapeArchiveQuickLookSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0A55070000000000000002 /* CapeArchiveQuickLookSupport.swift */; };
+		EC0A55080000000000000005 /* AppEnums.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3661EB2EFAAAB600D94521 /* AppEnums.swift */; };
+		EC0A55080000000000000006 /* CapeArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE901B952FE249FC00D501C3 /* CapeArchive.swift */; };
+		EC0A55080000000000000007 /* CapeArchiveQuickLookSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0A55070000000000000002 /* CapeArchiveQuickLookSupport.swift */; };
+		EC0A55080000000000000008 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DE53D4022F3B398800011C1F /* Localizable.xcstrings */; };
 		DEAB0D642F39ADB000DB9EB0 /* CursorImageScaler.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEAB0D632F39ADB000DB9EB0 /* CursorImageScaler.swift */; };
 		DEAE0DE02F97F741004E36A7 /* EditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEAE0DDF2F97F741004E36A7 /* EditView.swift */; };
 		DEBC96002F16577D004E6C07 /* MCLogger.m in Sources */ = {isa = PBXBuildFile; fileRef = DEBC95FF2F16577D004E6C07 /* MCLogger.m */; };
@@ -187,6 +197,7 @@
 		DE3661EC2EFAAAB600D94521 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		DE3661ED2EFAAAB600D94521 /* Cursor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cursor.swift; sourceTree = "<group>"; };
 		DE3661EE2EFAAAB600D94521 /* CursorLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorLibrary.swift; sourceTree = "<group>"; };
+		7C010A372F3B000000000001 /* CapeFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapeFile.swift; sourceTree = "<group>"; };
 		DE3661F12EFAAAB600D94521 /* CapeContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapeContextMenu.swift; sourceTree = "<group>"; };
 		DE3661F22EFAAAB600D94521 /* CapePreviewPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapePreviewPanel.swift; sourceTree = "<group>"; };
 		DE3661F32EFAAAB600D94521 /* EditOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditOverlayView.swift; sourceTree = "<group>"; };
@@ -201,6 +212,9 @@
 		DE53D4022F3B398800011C1F /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		DE654C412F0A6DB40025E5A0 /* WindowsINFParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsINFParser.swift; sourceTree = "<group>"; };
 		DE6B14B32F0512EE00742257 /* WindowsCursorParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsCursorParser.swift; sourceTree = "<group>"; };
+		DE901B952FE249FC00D501C3 /* CapeArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapeArchive.swift; sourceTree = "<group>"; };
+		EC0A55070000000000000001 /* CapeArchive+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CapeArchive+App.swift"; sourceTree = "<group>"; };
+		EC0A55070000000000000002 /* CapeArchiveQuickLookSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CapeArchiveQuickLookSupport.swift"; sourceTree = "<group>"; };
 		DEAB0D632F39ADB000DB9EB0 /* CursorImageScaler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorImageScaler.swift; sourceTree = "<group>"; };
 		DEAE0DDF2F97F741004E36A7 /* EditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditView.swift; sourceTree = "<group>"; };
 		DEBC95FE2F16577D004E6C07 /* MCLogger.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MCLogger.h; sourceTree = "<group>"; };
@@ -391,6 +405,7 @@
 				DE3661EC2EFAAAB600D94521 /* AppState.swift */,
 				DE3661ED2EFAAAB600D94521 /* Cursor.swift */,
 				DE3661EE2EFAAAB600D94521 /* CursorLibrary.swift */,
+				7C010A372F3B000000000001 /* CapeFile.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -428,6 +443,9 @@
 			isa = PBXGroup;
 			children = (
 				DE27927C2F61D93200CCEBD3 /* UserPreferences.swift */,
+				DE901B952FE249FC00D501C3 /* CapeArchive.swift */,
+				EC0A55070000000000000001 /* CapeArchive+App.swift */,
+				EC0A55070000000000000002 /* CapeArchiveQuickLookSupport.swift */,
 				DEAB0D632F39ADB000DB9EB0 /* CursorImageScaler.swift */,
 				DEBC96022F1657A4004E6C07 /* DebugLogger.swift */,
 				DE654C412F0A6DB40025E5A0 /* WindowsINFParser.swift */,
@@ -770,6 +788,7 @@
 		AA10000A4000000000000001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
+				EC0A55080000000000000008 /* Localizable.xcstrings in Resources */,
 			);
 		};
 		AB20000A4000000000000001 /* Resources */ = {
@@ -800,12 +819,18 @@
 			isa = PBXSourcesBuildPhase;
 			files = (
 				AA1000024000000000000001 /* WindowsCursorParser.swift in Sources */,
+				EC0A55080000000000000002 /* AppEnums.swift in Sources */,
+				EC0A55080000000000000003 /* CapeArchive.swift in Sources */,
+				EC0A55080000000000000004 /* CapeArchiveQuickLookSupport.swift in Sources */,
 			);
 		};
 		AB20000B4000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
 				AB2000024000000000000001 /* WindowsCursorParser.swift in Sources */,
+				EC0A55080000000000000005 /* AppEnums.swift in Sources */,
+				EC0A55080000000000000006 /* CapeArchive.swift in Sources */,
+				EC0A55080000000000000007 /* CapeArchiveQuickLookSupport.swift in Sources */,
 			);
 		};
 		DE2E17262F5B290000055E78 /* Sources */ = {
@@ -832,6 +857,8 @@
 				FAEE653318A047E8003AA182 /* MCCursorLibrary.m in Sources */,
 				FAEE652F18A047E8003AA182 /* MCLibraryController.m in Sources */,
 				FAAEF94E189EFC9300145DF8 /* create.m in Sources */,
+				DE901B962FE249FC00D501C3 /* CapeArchive.swift in Sources */,
+				EC0A55080000000000000001 /* CapeArchive+App.swift in Sources */,
 				DEAB0D642F39ADB000DB9EB0 /* CursorImageScaler.swift in Sources */,
 				DED4B7D62F39BD5800CAFCCE /* CapeInfoView.swift in Sources */,
 				DED4B7D82F39BD5800CAFCCE /* AddCursorSheet.swift in Sources */,
@@ -854,6 +881,7 @@
 				DE3661FF2EFAAAB600D94521 /* AppState.swift in Sources */,
 				DEAE0DE02F97F741004E36A7 /* EditView.swift in Sources */,
 				DE3662002EFAAAB600D94521 /* CursorLibrary.swift in Sources */,
+				7C010A372F3B000000000002 /* CapeFile.swift in Sources */,
 				DEBC96032F1657A4004E6C07 /* DebugLogger.swift in Sources */,
 				DE3662012EFAAAB600D94521 /* MousecapeApp.swift in Sources */,
 				DE3662022EFAAAB600D94521 /* CapeContextMenu.swift in Sources */,
@@ -936,7 +964,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape.QuickLook;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -964,7 +992,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape.QuickLook;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -991,7 +1019,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape.QuickLookThumbnail;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1019,7 +1047,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape.QuickLookThumbnail;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1064,7 +1092,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.MousecapeHelper;
@@ -1115,7 +1143,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.MousecapeHelper;
@@ -1184,6 +1212,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				LM_SKIP_METADATA_EXTRACTION = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1239,6 +1268,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				LM_SKIP_METADATA_EXTRACTION = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				SDKROOT = macosx;
@@ -1271,7 +1301,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1308,7 +1338,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.sdmj76.Mousecape;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
