@@ -20,6 +20,10 @@
 #include <string.h>
 #import "scale.h"
 
+// Installed once, before registering callbacks. Only the login item supplies
+// this handler. The CLI's listener continues to apply directly.
+static MCSessionReplayHandler sessionReplay;
+
 // The WindowServer session UUID changes on every login. Persisting the UUID we
 // last prepared backups for lets the Helper distinguish "first start after
 // login" from a mid-session Helper restart.
@@ -67,16 +71,22 @@ NSURL *MCSessionBackupDirectory(void) {
     }
 }
 
-static BOOL MCLoginSessionWasHandled(void) {
+NSString *MCExplicitResetToken(void) {
+    CFPreferencesSynchronize((__bridge CFStringRef)kMCDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    id token = MCDefault(@"MCExplicitResetToken");
+    return [token isKindOfClass:NSString.class] ? token : nil;
+}
+
+BOOL MCLoginSessionNeedsSetup(void) {
     NSString *current = MCLoginSessionIdentifier();
     if (current.length == 0) {
         return NO;
     }
     id handled = MCDefault(MCPreferencesLastStartupSessionKey);
-    return [handled isKindOfClass:NSString.class] && [handled isEqualToString:current];
+    return ![handled isKindOfClass:NSString.class] || ![handled isEqualToString:current];
 }
 
-static void MCMarkLoginSessionHandled(void) {
+void MCMarkLoginSessionHandled(void) {
     NSString *current = MCLoginSessionIdentifier();
     if (current.length == 0) {
         return;
@@ -88,7 +98,7 @@ static void MCMarkLoginSessionHandled(void) {
     MMLog("Session marker | session=%s status=handled", current.UTF8String);
 }
 
-static BOOL MCSystemBackupExists(void) {
+BOOL MCSystemBackupExists(void) {
     return MCBackupExists(backupStringForIdentifier(@"com.apple.coregraphics.Arrow"));
 }
 
@@ -108,7 +118,8 @@ NSString *appliedCapePathForUser(NSString *user) {
     NSString *ident = MCDefault(@"MCAppliedCursor");
 
     // Validate identifier - remove any path traversal attempts
-    if (ident && ([ident containsString:@"/"] || [ident containsString:@".."])) {
+    if (ident && (![ident isKindOfClass:NSString.class] || [ident containsString:@"/"] ||
+                  [ident containsString:@".."] || [ident hasPrefix:@"."])) {
         MMLog(BOLD RED "Invalid cape identifier" RESET);
         return nil;
     }
@@ -200,6 +211,10 @@ static void MCReapplyCapeAfterIPCPreparation(const char *trigger, NSString *user
 }
 
 static void reapplySavedCape(const char *trigger, NSString *user) {
+    if (sessionReplay) {
+        sessionReplay([NSString stringWithUTF8String:trigger], nil);
+        return;
+    }
     NSTimeInterval startedAt = NSProcessInfo.processInfo.systemUptime;
     MMLog("Session apply | trigger=%s stage=resolve-cape status=begin", trigger);
 
@@ -207,10 +222,9 @@ static void reapplySavedCape(const char *trigger, NSString *user) {
     BOOL freshApply = NO;
     if (isStartup) {
         NSString *session = MCLoginSessionIdentifier();
-        BOOL handled = MCLoginSessionWasHandled();
         // Only the first Helper start of a login session uses a fresh apply. A
         // mid-session restart must not reset to defaults just to rebuild backups.
-        freshApply = session.length > 0 && !handled;
+        freshApply = MCLoginSessionNeedsSetup();
         MMLog("Helper startup | session=%s first=%s",
               session.length > 0 ? session.UTF8String : "(unknown)",
               freshApply ? "yes" : "no");
@@ -292,6 +306,11 @@ static id observeSystemWake(void) {
 // system defaults rather than the theme. Existing sessions already have backups
 // and only need the reapply.
 static void reapplyForConsoleUserChange(NSString *user) {
+    if (sessionReplay) {
+        // The worker must create missing backups before replaying any cursor.
+        sessionReplay(@"console-user-change", user);
+        return;
+    }
     if (!appliedCapePathForUser(user)) {
         dispatch_async(dispatch_get_main_queue(), ^{
             reapplySavedCape("console-user-change", user);
@@ -300,7 +319,7 @@ static void reapplyForConsoleUserChange(NSString *user) {
     }
 
     NSString *session = MCLoginSessionIdentifier();
-    BOOL newSession = session.length > 0 && !MCLoginSessionWasHandled();
+    BOOL newSession = MCLoginSessionNeedsSetup() || !MCSystemBackupExists();
     if (!newSession) {
         if (session.length == 0) {
             MMLog("Session backup | trigger=console-user-change status=skipped reason=no-session-identifier");
@@ -313,13 +332,11 @@ static void reapplyForConsoleUserChange(NSString *user) {
 
     dispatch_async(dispatch_get_main_queue(), ^{
         MMLog("Session backup | trigger=console-user-change session=%s status=begin", session.UTF8String);
-        if (!backupAllCursors()) return;
-        BOOL backupExists = MCSystemBackupExists();
-        if (backupExists) {
-            MCMarkLoginSessionHandled();
-        } else {
-            MMLog("Session backup | trigger=console-user-change session=%s status=missing", session.UTF8String);
+        if (!backupAllCursors() || !MCSystemBackupExists()) {
+            MMLog("Session backup | trigger=console-user-change session=%s status=missing-abort", session.UTF8String);
+            return;
         }
+        MCMarkLoginSessionHandled();
         reapplySavedCape("console-user-change", user);
     });
 }
@@ -429,6 +446,10 @@ void listener(void) {
 }
 
 const char *startSessionMonitor(void) {
+    return startSessionMonitorWithReplay(nil);
+}
+
+const char *startSessionMonitorWithReplay(MCSessionReplayHandler replay) {
     MMLog("Session monitor | stage=connect-dynamic-store status=begin");
     SCDynamicStoreRef store = SCDynamicStoreCreate(NULL, CFSTR("com.apple.dts.ConsoleUser"), UserSpaceChanged, NULL);
     if (!store) {
@@ -452,6 +473,7 @@ const char *startSessionMonitor(void) {
         return "run-loop-source-unavailable";
     }
 
+    sessionReplay = [replay copy];
     // The notification center retains this observer for the Helper's lifetime.
     observeSystemWake();
     MMLog("Session monitor | stage=subscribe-system-wake status=ready");
@@ -459,13 +481,14 @@ const char *startSessionMonitor(void) {
     MMLog("Session monitor | stage=subscribe-display-change status=%s CGError=%d",
           displayStatus == kCGErrorSuccess ? "ready" : "failed", displayStatus);
 
-    reapplySavedCape("helper-startup", NSUserName());
+    if (!replay) reapplySavedCape("helper-startup", NSUserName());
     restoreSavedCursorScale("helper-startup");
 
     CFRunLoopAddSource(CFRunLoopGetMain(), rls, kCFRunLoopDefaultMode);
+    // The main run loop retains the source, which in turn retains the store.
+    CFRelease(rls);
+    CFRelease(store);
     MMLog("Session monitor | stage=attach-run-loop-source status=ready");
 
-    // Intentionally not releasing store/rls — they must stay alive
-    // for the lifetime of the app to keep the session monitor active.
     return displayStatus == kCGErrorSuccess ? "ready" : "display-subscription-failed";
 }

@@ -57,6 +57,7 @@ English | [中文](docs/README_zh.md)
 - **Custom cursors** — Replace system pointers with still images or animations
 - **Windows themes** — Import a whole cursor set or use individual `.cur` and `.ani` files
 - **High-resolution cursors and full animations** — Keep more detail at larger sizes and store up to 512 frames per cursor
+- **Theme sharing and Quick Look** — Export compact `.capez` themes and preview `.capez`, `.cur` and `.ani` files directly in Finder
 - **Theme switching** — Follow Light and Dark Mode automatically or pick a theme from the menu bar
 - **Visual editing** — Drag the hotspot in the preview and adjust animation speed
 - **MacBook Neo support** — Compatibility mode is on by default to help prevent the system pointer from reappearing
@@ -70,12 +71,12 @@ Mousecape runs on Intel and Apple silicon Macs with **macOS 14 or later**.
 
 ## Quick start
 
-[Watch the Mousecape video tutorial on Bilibili](https://bilibili.com/video/BV14wUEzeEcZ/)
+[Watch the Mousecape video tutorial on YouTube](https://youtu.be/HL0KT7XoKvg)
 
 ### Apply your first theme
 
 1. Download [Kiriko.cape](Example/Kiriko.cape), [Splatoon3.cape](Example/Splatoon3.cape) or [SideOrder.cape](Example/SideOrder.cape). If GitHub shows a file page, click the download button at the top right.
-2. Double-click the `.cape` file or drag it onto the Mousecape home screen.
+2. Double-click the `.cape` or `.capez` file, drag it onto the Mousecape home screen or choose **File > Import Cape...** (⌘I).
 3. Select the imported theme and click the checkmark (**Apply**) at the top right.
 4. **Turn on Apply at Login in Settings > General** to keep your theme after a restart. Otherwise, you will need to reapply the theme manually after restarting your Mac.
 
@@ -87,8 +88,10 @@ To switch back, choose **File > Reset System Cursor** in Mousecape.
 <summary>Import a Windows cursor theme</summary>
 
 1. Unzip a [Windows cursor pack](Example/Windows/) and find the folder that directly contains a valid `.inf` configuration file and the cursors.
-2. Drag one or more folders onto **Home** along with any `.cape` files you want to import. You can also select a single folder with **File > Import from Windows...** (⇧⌘I).
+2. Drag one or more folders onto **Home** along with any `.cape` or `.capez` files you want to import. You can also select a single folder with **File > Import from Windows...** (⇧⌘I).
 3. Select the new theme and click **Apply**.
+
+When importing multiple files or folders, Mousecape shows a summary of succeeded and failed items. You can reopen it anytime from **File > Last Import Results…**.
 
 Packs such as the [Splatoon 3 and Side Order ZIP](Example/Windows/Splatoon%203%20and%20Side%20Order.zip) have no `.inf` file. Use the `.cape` files above for the full themes, or add individual `.cur` and `.ani` files in the [editor](#advanced-features).
 
@@ -105,7 +108,7 @@ Packs such as the [Splatoon 3 and Side Order ZIP](Example/Windows/Splatoon%203%2
 4. Drag the hotspot to where clicks should land, such as the tip of an arrow. Use the sliders for finer adjustments or center it with one click.
 5. Press **⌘S** to save without leaving the editor. When you're ready, return to **Home** and click **Apply**.
 
-To preview a Windows cursor in Finder, select the file and press Space.
+To preview a `.capez` theme or a Windows `.cur` / `.ani` cursor in Finder, select the file and press Space.
 
 </details>
 <br>
@@ -130,7 +133,7 @@ Select an animated cursor in the editor and adjust its speed from **0.5× to 3×
 
 Each cursor stores up to **512 frames**. Mousecape samples longer imports evenly down to 512 frames while preserving the loop duration.
 
-Full playback beyond 24 frames currently works on **Apple silicon (ARM) Macs** running **macOS 15 or later** that pass the automatic check. Intel Macs have not been tested. See **Settings > Advanced > High Frame Rate Cursor Support** for your result.
+On **Apple silicon Macs with macOS 14 Sonoma or later**, Mousecape enables playback beyond 24 frames when its registration and readback checks pass. Intel Macs have not been tested. See **Settings > Advanced > High Frame Rate Cursor Support** for your result.
 
 If full playback is unavailable, Mousecape plays a temporary 24-frame copy with the same loop duration. All saved frames remain in the theme.
 
@@ -185,9 +188,32 @@ If custom cursors keep reverting to the system pointer, check **Settings > Gener
 <br>
 
 <details>
+<summary>Quick Look in Finder</summary>
+
+Mousecape includes Finder Quick Look and thumbnail extensions so you can inspect cursor files without opening the app:
+
+- **`.capez` thumbnails** — Finder shows a multi-cursor collage thumbnail with up to 4 representative cursors.
+- **`.capez` Quick Look preview** — Select a `.capez` file and press Space to preview the theme name, author, animation badge and an animated cursor grid. Very large themes may exceed Quick Look’s memory limits—open them in Mousecape instead.
+- **Windows cursors** — Select a `.cur` or `.ani` file and press Space to preview static or animated cursors.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Screenshot/QuickLookThumbnail_dk.png">
+  <img src="Screenshot/QuickLookThumbnail_lg.png" alt="Finder thumbnail for a .capez theme" width="100">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Screenshot/QuickLook_dk.png">
+  <img src="Screenshot/QuickLook_lg.png" alt="Finder Quick Look preview of a .capez theme" width="520">
+</picture>
+
+</details>
+<br>
+
+<details>
 <summary>Export a theme or capture current cursors</summary>
 
-- **Share a saved theme** — Select it and choose **File > Export Cape...** to save the entire set as a single `.cape` file.
+- **Share a theme** — Select it and choose **File > Export Cape...** (⌘E) to save a `.capez` file. Mousecape keeps the highest resolution stored for each cursor, saves identical images only once and compresses them losslessly.
+- **Import a shared theme** — Use **Mousecape v1.3.2 or later** to import `.capez` files. You can still import existing `.cape` files.
 - **Capture the cursors in use** — Choose **File > Dump Current Cursors** or press **⌘R** to add the current system cursors to your library.
 
 </details>
@@ -221,7 +247,7 @@ Turn on **Apply at Login** in **Settings > General** and apply your preferred th
 <details>
 <summary>Will automatic switching work if I hide the menu bar icon?</summary>
 
-Yes. Turning off **Show Menu Bar Tool** hides the icon and leaves the helper running.
+Yes. Turning off **Show Menu Bar Tool** hides the icon and stops the helper from scanning the theme list. The helper still monitors appearance changes. You may briefly see a second MousecapeHelper process while it applies or resets cursors. That process exits when the operation finishes.
 
 </details>
 
@@ -266,7 +292,7 @@ Reimport the high-resolution original if the source was small or the theme was m
 <details>
 <summary>Why can’t I import a whole Windows cursor pack?</summary>
 
-Unzip the pack and select the folder directly containing the valid `.inf` file. If there is no usable configuration file, create a theme and drag each `.cur` or `.ani` file into the preview for its cursor type.
+Unzip the pack and select the folder directly containing the valid `.inf` file. If individual cursor files are missing or unreadable, Mousecape still imports the remaining cursors and lists each failed file by name in **Import Results**. If there is no usable configuration file, create a theme and drag each `.cur` or `.ani` file into the preview for its cursor type.
 
 </details>
 <br>
@@ -282,7 +308,7 @@ Each frame can be up to **1024 pixels** wide and high. Mousecape stores up to **
 <details>
 <summary>Why can’t an older version open a new theme?</summary>
 
-Older versions may not recognize the image format inside the theme. Update Mousecape and import the `.cape` file again.
+Versions of Mousecape earlier than v1.3.2 cannot import `.capez` files and may not recognize some images inside `.cape` files. Update Mousecape and try importing the theme again.
 
 </details>
 

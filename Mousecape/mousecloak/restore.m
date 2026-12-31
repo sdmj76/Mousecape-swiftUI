@@ -88,13 +88,16 @@ void resetAllCursors(void) {
     CGSConnectionID cid = CGSMainConnectionID();
     BOOL hidden = CGSHideCursor(cid) == kCGErrorSuccess;
     @try {
+        // Fresh apply invokes the inner reset directly. Only an explicit reset
+        // cancels a pending retry in another process.
+        MCSetDefault(NSUUID.UUID.UUIDString, @"MCExplicitResetToken");
         MCResetAllCursorsWhileHidden();
     } @finally {
         if (hidden) CGSShowCursor(cid);
     }
 }
 
-void MCResetAllCursorsWhileHidden(void) {
+BOOL MCResetAllCursorsWhileHidden(void) {
     MMLog("=== resetAllCursors ===");
 
     // Save current scale settings
@@ -135,4 +138,5 @@ void MCResetAllCursorsWhileHidden(void) {
     MCSetDefault(originalScalePref, MCPreferencesCursorScaleKey);
 
     MMLog("=== resetAllCursors complete ===");
+    return err == kCGErrorSuccess;
 }

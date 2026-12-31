@@ -58,7 +58,8 @@ BOOL MCCapeContainsLongAnimationAtPath(NSString * _Nullable path) {
         if (![value isKindOfClass:NSDictionary.class]) {
             continue;
         }
-        if ([value[MCCursorDictionaryFrameCountKey] unsignedIntegerValue] > systemCursorFrameLimit) {
+        NSNumber *count = value[MCCursorDictionaryFrameCountKey];
+        if ([count isKindOfClass:NSNumber.class] && count.integerValue > (NSInteger)systemCursorFrameLimit) {
             return YES;
         }
     }
@@ -82,7 +83,7 @@ static BOOL shouldMirrorCursorType(NSString *identifier) {
     return ![noMirrorTypes containsObject:identifier];
 }
 
-static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *name) {
+static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *name, BOOL *usedFallback) {
     char *cursorName = (char *)name.UTF8String;
     int seed = 0;
     CGSConnectionID cid = CGSMainConnectionID();
@@ -171,6 +172,9 @@ static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDu
                                          (__bridge CFArrayRef)images, &seed);
     }
 
+    if (usedFallback && useNativeIPC && frameCount == systemCursorFrameLimit && err == kCGErrorSuccess) {
+        *usedFallback = YES;
+    }
     MMLog("Cursor registration | path=%s cursor=%s status=%s CGError=%d seed=%d elapsed_ms=%.1f",
           registrationPath, cursorName, err == kCGErrorSuccess ? "success" : "failed", err, seed,
           (NSProcessInfo.processInfo.systemUptime - startedAt) * 1000);
@@ -197,7 +201,7 @@ static BOOL MCRegisterImagesForCursorName(NSUInteger frameCount, CGFloat frameDu
     return (err == kCGErrorSuccess);
 }
 
-BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *ident, NSUInteger repeatCount, BOOL applyShadow) {
+static BOOL MCApplyCursor(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *ident, BOOL applyShadow, BOOL *usedFallback) {
     MMLog("=== applyCursorForIdentifier ===");
     MMLog("  Identifier: %s", ident.UTF8String);
 
@@ -227,6 +231,7 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
         }
         frameDuration *= (CGFloat)frameCount / systemCursorFrameLimit;
         frameCount = systemCursorFrameLimit;
+        if (usedFallback) *usedFallback = YES;
         images = reducedImages;
     }
 
@@ -271,14 +276,14 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
             if (name.length == 0) {
                 continue;
             }
-            if (MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, name)) {
+            if (MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, name, usedFallback)) {
                 anySuccess = YES;
             }
         }
         // Also try the legacy identifier if it wasn't in the discovered set.
         if (![synonyms containsObject:ident]) {
             MMLog("  Trying legacy identifier: %s", ident.UTF8String);
-            if (MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, ident)) {
+            if (MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, ident, usedFallback)) {
                 anySuccess = YES;
             }
         }
@@ -302,13 +307,13 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
             if (name.length == 0) {
                 continue;
             }
-            if (MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, name)) {
+            if (MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, name, usedFallback)) {
                 anySuccess = YES;
             }
         }
         if (![synonyms containsObject:ident]) {
             MMLog("  Trying legacy identifier: %s", ident.UTF8String);
-            if (MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, ident)) {
+            if (MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, ident, usedFallback)) {
                 anySuccess = YES;
             }
         }
@@ -319,7 +324,11 @@ BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPo
 
     // Default behavior for all other cursors.
     MMLog("  Using default registration");
-    return MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, ident);
+    return MCRegisterImagesForCursorName(frameCount, frameDuration, hotSpot, size, images, ident, usedFallback);
+}
+
+BOOL applyCursorForIdentifier(NSUInteger frameCount, CGFloat frameDuration, CGPoint hotSpot, CGSize size, NSArray *images, NSString *ident, NSUInteger repeatCount, BOOL applyShadow) {
+    return MCApplyCursor(frameCount, frameDuration, hotSpot, size, images, ident, applyShadow, NULL);
 }
 
 // Each representation is a vertical strip of frames at its own pixel density.
@@ -400,13 +409,64 @@ static NSArray *imagesByPaddingCursorCanvas(NSArray *images, NSUInteger frameCou
     return paddedImages.count == images.count ? paddedImages : nil;
 }
 
-BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL restore, BOOL animateOnApply) {
+// Only inspect an encoded image until one usable cursor has been found. In
+// particular, never reset a running theme for a draft or a corrupt library file.
+static BOOL MCValidCursorFields(NSDictionary *cursor) {
+    if (![cursor isKindOfClass:NSDictionary.class] ||
+        ![cursor[MCCursorDictionaryRepresentationsKey] isKindOfClass:NSArray.class]) return NO;
+    for (NSString *field in @[@"FrameCount", @"FrameDuration", @"PointsWide", @"PointsHigh", @"HotSpotX", @"HotSpotY"]) {
+        NSNumber *number = cursor[field];
+        if (![number isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)number) == CFBooleanGetTypeID() ||
+            !isfinite(number.doubleValue)) return NO;
+    }
+    double count = [cursor[@"FrameCount"] doubleValue], duration = [cursor[@"FrameDuration"] doubleValue];
+    double x = [cursor[@"HotSpotX"] doubleValue], y = [cursor[@"HotSpotY"] doubleValue];
+    return count >= 1 && count <= MCMaxFrameCount && trunc(count) == count &&
+           duration >= 0 && isfinite(duration * count) &&
+           x >= 0 && x < [cursor[@"PointsWide"] doubleValue] && y >= 0 && y < [cursor[@"PointsHigh"] doubleValue];
+}
+
+static NSBitmapImageRep *MCApplyBitmap(id object, NSUInteger count) {
+    NSBitmapImageRep *rep = nil;
+    if (CFGetTypeID((__bridge CFTypeRef)object) == CGImageGetTypeID()) {
+        rep = [[NSBitmapImageRep alloc] initWithCGImage:(__bridge CGImageRef)object];
+    } else if ([object isKindOfClass:NSData.class]) {
+        rep = [[NSBitmapImageRep alloc] initWithData:object];
+    }
+    if (!rep || !count || rep.pixelsWide <= 0 || rep.pixelsHigh <= 0 || rep.pixelsHigh % count || !rep.CGImage) return nil;
+    return rep;
+}
+
+BOOL MCCapeHasApplicableCursor(NSDictionary *cape) {
+    if (![cape isKindOfClass:NSDictionary.class]) return NO;
+    NSDictionary *cursors = cape[MCCursorDictionaryCursorsKey];
+    NSString *identifier = cape[MCCursorDictionaryIdentifierKey];
+    if (![cursors isKindOfClass:NSDictionary.class] || ![identifier isKindOfClass:NSString.class] || !identifier.length ||
+        [identifier hasPrefix:@"."] || [identifier containsString:@".."] ||
+        [identifier containsString:@"/"] || [identifier containsString:@"\0"] ||
+        ![cape[MCCursorDictionaryCapeNameKey] isKindOfClass:NSString.class] ||
+        (cape[@"CapeVersion"] && ![cape[@"CapeVersion"] isKindOfClass:NSNumber.class]) ||
+        (cape[@"Animate"] && ![cape[@"Animate"] isKindOfClass:NSNumber.class])) return NO;
+    for (id key in cursors) if (![key isKindOfClass:NSString.class]) return NO;
+    for (NSString *key in cursors) {
+        NSDictionary *cursor = cursors[key];
+        if (!key.length || [key containsString:@"\0"] || !MCValidCursorFields(cursor)) continue;
+        for (id object in cursor[MCCursorDictionaryRepresentationsKey]) {
+            @autoreleasepool {
+                if (MCApplyBitmap(object, [cursor[@"FrameCount"] unsignedIntegerValue])) return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+static BOOL MCApplyCapeEntry(NSDictionary *cursor, NSString *identifier, BOOL restore, BOOL animateOnApply, BOOL *usedFallback) {
     MMLog("=== applyCapeForIdentifier ===");
     MMLog("  Identifier: %s", identifier.UTF8String);
     MMLog("  Restore mode: %s", restore ? "YES" : "NO");
     MMLog("  Animate on apply: %s", animateOnApply ? "YES" : "NO");
 
-    if (!cursor || !identifier) {
+    if (!cursor || !identifier || (!restore && !MCValidCursorFields(cursor))) {
         MMLog(BOLD RED "  Invalid cursor or identifier (bad seed)" RESET);
         return NO;
     }
@@ -441,13 +501,10 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
 
     for (id object in reps) {
         CFTypeID type = CFGetTypeID((__bridge CFTypeRef)object);
-        NSBitmapImageRep *rep;
-        if (type == CGImageGetTypeID()) {
-            rep = [[NSBitmapImageRep alloc] initWithCGImage:(__bridge CGImageRef)object];
-        } else {
-            rep = [[NSBitmapImageRep alloc] initWithData:object];
-        }
-        rep = rep.retaggedSRGBSpace;
+        NSBitmapImageRep *rep = MCApplyBitmap(object, frameCount.unsignedIntegerValue);
+        if (!rep) continue;
+        rep = rep.retaggedSRGBSpace ?: rep;
+        if (!rep.CGImage) continue;
 
         if (!shouldMirror) {
             // special case if array has a type of CGImage already there is no need to convert it
@@ -469,7 +526,9 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
                                                                            colorSpaceName:NSDeviceRGBColorSpace
                                                                               bytesPerRow:4 * rep.pixelsWide
                                                                              bitsPerPixel:32];
+            if (!newRep) continue;
             NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:newRep];
+            if (!ctx) continue;
             [NSGraphicsContext saveGraphicsState];
             [NSGraphicsContext setCurrentContext:ctx];
             NSAffineTransform *transform = [NSAffineTransform transform];
@@ -484,10 +543,12 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
              respectFlipped:NO
                       hints:nil];
             [NSGraphicsContext restoreGraphicsState];
-            [images addObject:(__bridge id)[newRep CGImage]];
+            CGImageRef mirrored = newRep.CGImage;
+            if (mirrored) [images addObject:(__bridge id)mirrored];
         }
     }
 
+    if (!images.count) return NO;
     // Static mode (Animate=NO): register only the first frame so the applied
     // cursor is static. Crop happens after the mirror loop so the first frame
     // is already mirrored. The full sprite sheet stays in the file untouched.
@@ -522,21 +583,33 @@ BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL res
         (size.width < minimumCanvas || size.height < minimumCanvas)) {
         CGSize paddedSize = CGSizeMake(MAX(size.width, minimumCanvas), MAX(size.height, minimumCanvas));
         NSArray *paddedImages = imagesByPaddingCursorCanvas(images, applyFrameCount, size, paddedSize);
-        if (paddedImages && applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue,
-                                                      hotSpot, paddedSize, paddedImages, identifier, 0, applyShadow)) {
+        BOOL paddedFallback = NO;
+        if (paddedImages && MCApplyCursor(applyFrameCount, frameDuration.doubleValue,
+                                          hotSpot, paddedSize, paddedImages, identifier, applyShadow, &paddedFallback)) {
+            if (usedFallback) *usedFallback = paddedFallback;
             return YES;
         }
         MMLog("Cursor canvas padding failed for %s; using the original canvas", identifier.UTF8String);
     }
-    return applyCursorForIdentifier(applyFrameCount, frameDuration.doubleValue, hotSpot, size, images, identifier, 0, applyShadow);
+    return MCApplyCursor(applyFrameCount, frameDuration.doubleValue, hotSpot, size, images, identifier, applyShadow, usedFallback);
+}
+
+BOOL applyCapeForIdentifier(NSDictionary *cursor, NSString *identifier, BOOL restore, BOOL animateOnApply) {
+    return MCApplyCapeEntry(cursor, identifier, restore, animateOnApply, NULL);
 }
 
 // Internal implementation with reapply mode support.
 // When isReapply is YES, skip resetAllCursors() + backupAllCursors() to avoid
 // the visible flash when re-applying the same cape (e.g. Helper startup, session change).
 // CGSRegisterCursorWithImages() can directly overwrite already-registered cursors.
-static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyProgressBlock progress) {
+static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyProgressBlock progress,
+                              bool *didReset) {
+    if (didReset) *didReset = false;
     @autoreleasepool {
+        if (!MCCapeHasApplicableCursor(dictionary)) {
+            MMLog("Skipping cape without applicable cursor images");
+            return NO;
+        }
         // Hide the pointer while (re)registering cursors so the user never sees
         // the intermediate flicker between reset/unregister and re-registration.
         CGSConnectionID cid = CGSMainConnectionID();
@@ -547,7 +620,7 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
         NSNumber *version = dictionary[MCCursorDictionaryCapeVersionKey];
         // Absent key (older cape) → animate (default YES)
         NSNumber *animateNum = dictionary[MCCapeDictionaryAnimateKey];
-        BOOL animateOnApply = animateNum ? animateNum.boolValue : YES;
+        BOOL animateOnApply = animateNum == nil || animateNum.boolValue;
 
         MMLog("========================================");
         MMLog("=== APPLYING CAPE (%s) ===", isReapply ? "REAPPLY" : "FRESH");
@@ -564,7 +637,8 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
 
         if (!isReapply) {
             MMLog("--- Calling resetAllCursors ---");
-            MCResetAllCursorsWhileHidden();
+            BOOL cleared = MCResetAllCursorsWhileHidden();
+            if (didReset) *didReset = cleared;
             MMLog("--- Calling backupAllCursors ---");
             if (!backupAllCursors()) {
                 MMLog("Aborting fresh apply because a cursor could not be backed up");
@@ -590,7 +664,7 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
                 MMLog("Hooking for %s", key.UTF8String);
 
                 // Check if cursor has valid image data before attempting to apply
-                NSArray *reps = cape[MCCursorDictionaryRepresentationsKey];
+                NSArray *reps = key.length && ![key containsString:@"\0"] && MCValidCursorFields(cape) ? cape[MCCursorDictionaryRepresentationsKey] : nil;
                 if (!reps || reps.count == 0) {
                     MMLog(YELLOW "  Skipping cursor %s - no image data (Representations count: 0)" RESET, key.UTF8String);
                     skippedCount++;
@@ -602,15 +676,16 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
                         preparedLongAnimations = YES;
                     }
 
-                    BOOL success = applyCapeForIdentifier(cape, key, NO, animateOnApply);
+                    BOOL usedFallback = NO;
+                    BOOL success = MCApplyCapeEntry(cape, key, NO, animateOnApply, &usedFallback);
                     if (!success) {
                         MMLog(YELLOW "  Failed to apply cursor %s - continuing with remaining cursors..." RESET, key.UTF8String);
                         failedCount++;
                     } else {
                         successCount++;
                         if (longAnimation) {
-                            if (MCIPCSupportsLongAnimations()) fullFrameCount++;
-                            else fallbackCount++;
+                            if (usedFallback) fallbackCount++;
+                            else fullFrameCount++;
                         }
                     }
                 }
@@ -624,10 +699,8 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
         MMLog("  Successfully applied: %lu", (unsigned long)successCount);
         MMLog("  Skipped (no images): %lu", (unsigned long)skippedCount);
         MMLog("  Failed: %lu", (unsigned long)failedCount);
-        // These counts describe the capability decision made before registration;
-        // a later native failure may still have used the compatibility fallback,
-        // which is logged per cursor above.
-        MMLog("  Long animations (capability): native=%lu fallback=%lu", (unsigned long)fullFrameCount, (unsigned long)fallbackCount);
+        // One count per stored cursor. If any registered alias needed fallback, count it once.
+        MMLog("  Long animations applied: native=%lu fallback=%lu", (unsigned long)fullFrameCount, (unsigned long)fallbackCount);
 
         // Consider the cape application successful if at least one cursor was applied
         if (successCount == 0) {
@@ -653,11 +726,15 @@ static BOOL applyCapeInternal(NSDictionary *dictionary, BOOL isReapply, MCApplyP
 }
 
 BOOL applyCape(NSDictionary *dictionary) {
-    return applyCapeInternal(dictionary, NO, nil);
+    return applyCapeInternal(dictionary, NO, nil, NULL);
+}
+
+BOOL MCApplyCapeReportingReset(NSDictionary *dictionary, bool *didReset) {
+    return applyCapeInternal(dictionary, NO, nil, didReset);
 }
 
 BOOL applyCapeReapply(NSDictionary *dictionary) {
-    return applyCapeInternal(dictionary, YES, nil);
+    return applyCapeInternal(dictionary, YES, nil, NULL);
 }
 
 // Shared path validation + loading; the four public entry points differ only in
@@ -699,7 +776,7 @@ static BOOL applyCapeAtPathInternal(NSString *path, BOOL isReapply, MCApplyProgr
     NSDictionary *cape = [NSDictionary dictionaryWithContentsOfFile:standardPath];
     if (cape) {
         MMLog("Cape file loaded successfully, applying%s...", isReapply ? " in reapply mode" : "");
-        return applyCapeInternal(cape, isReapply, progress);
+        return applyCapeInternal(cape, isReapply, progress, NULL);
     }
     MMLog(BOLD RED "Could not parse valid cape file" RESET);
     return NO;

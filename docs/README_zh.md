@@ -57,6 +57,7 @@
 - **自定义光标** — 用静态图片或动画替换 Mac 系统光标
 - **Windows 光标转换** — 整包导入主题，或单独使用 `.cur` 和 `.ani` 文件
 - **高清光标与完整动画** — 放大时保留更多细节，每个光标最多保存 512 帧
+- **主题分享与快速查看** — 导出更小巧的 `.capez` 主题文件，并在访达中直接预览 `.capez`、`.cur` 和 `.ani` 文件
 - **主题切换** — 跟随系统深浅色外观自动切换，或从菜单栏手动选择
 - **可视化编辑** — 在预览中拖动热点、调整动画速度
 - **MacBook Neo 支持** — 默认开启兼容模式，减少光标自动变回系统指针的情况
@@ -75,7 +76,7 @@
 ### 应用第一个光标主题
 
 1. 从 [Kiriko.cape](../Example/Kiriko.cape)、[Splatoon3.cape](../Example/Splatoon3.cape) 和 [SideOrder.cape](../Example/SideOrder.cape) 中任选一个主题下载。如果打开的是 GitHub 文件页，点击右上角的下载按钮。
-2. 双击 `.cape` 文件，或将它拖到 Mousecape 主页。
+2. 双击 `.cape` 或 `.capez` 文件，或将它拖到 Mousecape 主页。也可以选择 **文件 > 导入 Cape...**（⌘I）。
 3. 选中导入的主题，点击右上角的对勾（**应用**）。
 4. **务必在「设置 > 通用」中开启「开机自动应用」**。否则，重启 Mac 后需要手动重新应用主题。
 
@@ -87,8 +88,10 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 <summary>导入 Windows 光标主题</summary>
 
 1. 解压 [Windows 光标包](../Example/Windows/)，找到直接包含有效 `.inf` 配置文件和光标文件的文件夹。
-2. 将一个或多个文件夹拖到 **主页**，可以同时拖入 `.cape` 文件。也可以通过 **文件 > 从 Windows 导入...**（⇧⌘I）选择单个文件夹。
+2. 将一个或多个文件夹拖到 **主页**，可以同时拖入 `.cape` 或 `.capez` 文件。也可以通过 **文件 > 从 Windows 导入...**（⇧⌘I）选择单个文件夹。
 3. 选中新主题，点击 **应用**。
+
+批量导入多个文件或文件夹时，Mousecape 会汇总成功和失败的项目，并可随时通过 **文件 > 查看上次导入结果…** 重新查看。
 
 有些光标包（如 [Splatoon 3 和 Side Order 的 Windows 压缩包](../Example/Windows/Splatoon%203%20and%20Side%20Order.zip)）不含 `.inf` 文件，可以在[编辑器](#进阶功能)中逐个添加 `.cur` 或 `.ani` 文件。要直接导入这两套主题，请使用上方的 `.cape` 文件。
 
@@ -105,7 +108,7 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 4. 在预览中拖动热点，指定点击实际生效的位置。例如，箭头光标的热点通常放在箭头尖端。也可以用滑块微调或一键居中。
 5. 按 **⌘S** 保存后可以继续编辑。编辑完成后，回到 **主页** 点击 **应用**。
 
-在访达中选中 Windows 光标文件并按空格键，可以先快速查看。
+在访达中选中 `.capez` 主题或 Windows `.cur` / `.ani` 光标文件并按空格键，即可快速查看。
 
 </details>
 <br>
@@ -130,7 +133,7 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 
 每个光标最多保存 **512 帧**。导入更长的动画时，Mousecape 会均匀选取 512 帧，保持循环时长。
 
-超过 24 帧的动画目前可在运行 **macOS 15 或更高版本**且通过检测的 **Apple Silicon（ARM）Mac** 上完整播放。Intel Mac 暂未测试。可在 **设置 > 高级 > 高帧率光标支持** 查看自动检测结果。
+在运行 **macOS 14 Sonoma 或更高版本**的 **Apple Silicon Mac** 上，Mousecape 通过注册和回读检测后即可播放超过 24 帧的动画。Intel Mac 暂未测试。可在 **设置 > 高级 > 高帧率光标支持** 查看自动检测结果。
 
 如果无法完整播放，Mousecape 会临时使用 24 帧，保持循环时长和主题文件中的帧数不变。
 
@@ -185,9 +188,32 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 <br>
 
 <details>
+<summary>在访达中快速查看</summary>
+
+Mousecape 内置访达快速查看与缩略图扩展，无需打开应用即可预览光标文件：
+
+- **`.capez` 主题缩略图** — 在访达中直接显示最多 4 个代表光标的拼接缩略图。
+- **`.capez` 主题快速查看** — 选中 `.capez` 文件并按空格键，可预览主题名称、作者、动静态标记及按分组排列的动画光标。超大主题可能超出快速查看的内存限制，届时请直接在 Mousecape 中打开。
+- **Windows 光标** — 选中 `.cur` 或 `.ani` 文件并按空格键，即可快速查看静态或动画光标。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../Screenshot/QuickLookThumbnail_dk.png">
+  <img src="../Screenshot/QuickLookThumbnail_lg.png" alt="访达中的 .capez 主题缩略图" width="100">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../Screenshot/QuickLook_dk.png">
+  <img src="../Screenshot/QuickLook_lg.png" alt="访达中的 .capez 主题快速查看预览" width="520">
+</picture>
+
+</details>
+<br>
+
+<details>
 <summary>导出主题与提取当前光标</summary>
 
-- **分享已保存的主题** — 选中主题，选择 **文件 > 导出 Cape...**，将整套光标保存为一个 `.cape` 文件。
+- **分享主题** — 选中主题，选择 **文件 > 导出 Cape...**（⌘E），保存为 `.capez` 文件。Mousecape 只保留每个光标已保存的最高分辨率图像，相同图像只存一份，并进行无损压缩。
+- **导入分享的主题** — 请使用 **Mousecape v1.3.2 或更高版本**导入 `.capez` 文件。已有的 `.cape` 文件仍可直接导入。
 - **提取正在使用的光标** — 选择 **文件 > 提取当前光标** 或按 **⌘R**，将当前系统光标保存到主题库。
 
 </details>
@@ -221,7 +247,7 @@ Mousecape 未使用 Apple 开发者 ID 证书签名，macOS 可能会阻止首�
 <details>
 <summary>隐藏菜单栏图标后还能自动切换吗？</summary>
 
-可以。关闭 **显示菜单栏工具** 只会隐藏图标，后台助手仍会运行。
+可以。关闭 **显示菜单栏工具** 后，助手会隐藏图标并停止扫描主题列表，仍会监听系统外观变化。应用或重置光标时，你可能会短暂看到第二个 MousecapeHelper 进程，操作完成后它会自动退出。
 
 </details>
 
@@ -266,7 +292,7 @@ Mousecape 未使用 Apple 开发者 ID 证书签名，macOS 可能会阻止首�
 <details>
 <summary>为什么无法整包导入 Windows 光标？</summary>
 
-请先解压，再选择直接包含有效 `.inf` 配置文件的文件夹。如果没有可用的配置文件，请新建主题，逐个将 `.cur` 或 `.ani` 文件拖入对应光标的预览区。
+请先解压，再选择直接包含有效 `.inf` 配置文件的文件夹。如果包内个别光标文件缺失或损坏，Mousecape 会继续导入其余有效光标，并在 **导入结果** 中按文件名列出失败原因。如果没有可用的配置文件，请新建主题，逐个将 `.cur` 或 `.ani` 文件拖入对应光标的预览区。
 
 </details>
 <br>
@@ -282,7 +308,7 @@ Mousecape 未使用 Apple 开发者 ID 证书签名，macOS 可能会阻止首�
 <details>
 <summary>旧版 Mousecape 无法打开新主题怎么办？</summary>
 
-旧版可能无法读取新主题中的图片格式。请更新 Mousecape 后重新导入 `.cape` 文件。
+v1.3.2 之前的旧版 Mousecape 无法导入 `.capez` 文件，也可能无法识别部分 `.cape` 文件中的图片格式。请更新至最新版 Mousecape 后重新导入。
 
 </details>
 

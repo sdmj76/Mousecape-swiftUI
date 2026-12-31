@@ -110,7 +110,12 @@ int main(void) {
 
     SyntheticImage noStarts = synthetic(base, 0, 0x2000, 0x2000, 0x1000, 0x2000,
         sizeof table, false, MH_MAGIC_64);
-    require(!locate(&noStarts, base, &location), "missing LC_FUNCTION_STARTS accepted");
+    require(!locate(&noStarts, base, &location) && location.absent, "missing table should allow unwind");
+    SyntheticImage invalid = normal;
+    invalid.starts.datasize = 0;
+    require(!locate(&invalid, base, &location) && !location.absent, "empty table treated as absent");
+    invalid.starts.cmdsize = 8;
+    require(!locate(&invalid, base, &location) && !location.absent, "malformed command treated as absent");
 
     require(!locateCommands(&normal, base, sizeof normal.text + sizeof normal.link, &location),
             "truncated load commands accepted");

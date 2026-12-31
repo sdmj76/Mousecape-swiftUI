@@ -28,6 +28,7 @@ static NSString *const waitCursor = @"com.apple.coregraphics.Wait";
 
 static BOOL hidden, failHide, failUnregister;
 static int hides, shows, coreUpdates;
+static int selectionClears, explicitResets;
 static float scale = 2.0f;
 static NSNumber *scalePref;
 
@@ -62,6 +63,8 @@ id MCDefault(NSString *key) {
 void MCSetDefaultFor(id value, NSString *key, NSString *user, NSString *host) {
     assert(hidden || failHide);
     if ([key isEqual:MCPreferencesCursorScaleKey]) scalePref = value;
+    if ([key isEqual:MCPreferencesAppliedCursorKey] && !value) selectionClears++;
+    if ([key isEqual:@"MCExplicitResetToken"] && [value length]) explicitResets++;
 }
 CGError CoreCursorUnregisterAll(CGSConnectionID cid) {
     assert((hidden || failHide) && scale == 1.0f);
@@ -132,17 +135,22 @@ static void testResetVisibility(void) {
     scalePref = @1.5;
     resetAllCursors();
     assert(!hidden && hides == 1 && shows == 1 && coreUpdates > 0);
+    assert(selectionClears == 1 && explicitResets == 1);
     assert(!MCBackupExists(savedArrow) && [registry[arrow][@"frames"] integerValue] == 1);
 
     // During a fresh apply the outer caller keeps the cursor hidden until registration ends.
     hidden = YES;
-    MCResetAllCursorsWhileHidden();
+    BOOL cleared = MCResetAllCursorsWhileHidden();
+    assert(cleared && selectionClears == 2 && explicitResets == 1);
     assert(hidden && hides == 1 && shows == 1);
-    hidden = NO;
 
     failUnregister = YES;
+    cleared = MCResetAllCursorsWhileHidden();
+    assert(!cleared && selectionClears == 2 && explicitResets == 1);
+    hidden = NO;
     resetAllCursors();
     assert(!hidden && hides == 2 && shows == 2);
+    assert(selectionClears == 2 && explicitResets == 2);
     failUnregister = NO;
 
     failHide = YES;

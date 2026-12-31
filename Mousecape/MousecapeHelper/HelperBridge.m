@@ -2,73 +2,48 @@
 //  HelperBridge.m
 //  MousecapeHelper
 //
-//  Bridge between Swift and ObjC - imports all complex headers
-//
 
-#import <Foundation/Foundation.h>
-#import <AppKit/AppKit.h>
-#import "../mousecloak/listen.h"
-#import "../mousecloak/apply.h"
+#import "MousecapeHelper-Bridging-Header.h"
+#import "../mousecloak/MCDefs.h"
 #import "../mousecloak/MCPrefs.h"
-#import "../mousecloak/restore.h"
-#import "../mousecloak/CGSInternal/CGSCursor.h"
-#import "../mousecloak/CGSInternal/CGSConnection.h"
 
-// These functions are already provided by the .m files added to the target
-// This file just ensures proper linking
-
-// Get last applied cape path from preferences
-const char* MCPrefsGetLastAppliedCapePath(void) {
-    static char buffer[1024]; // Static buffer to persist after function returns
-
-    // Read from app-wide preferences (kCFPreferencesAnyHost, same domain as AppState writes to)
-    CFPropertyListRef value = CFPreferencesCopyValue(
-        CFSTR("MCAppliedCursor"),
-        CFSTR("com.sdmj76.Mousecape"),
-        kCFPreferencesCurrentUser,
-        kCFPreferencesAnyHost
-    );
-
-    if (value) {
-        NSString *path = (__bridge_transfer NSString *)value;
-        if (path) {
-            strncpy(buffer, [path UTF8String], sizeof(buffer) - 1);
-            buffer[sizeof(buffer) - 1] = '\0'; // Ensure null termination
-            return buffer;
-        }
-    }
-
-    return NULL;
+NSString *MCWorkerSelection(void) {
+    CFPreferencesSynchronize((__bridge CFStringRef)kMCDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    id value = MCDefault(MCPreferencesAppliedCursorKey);
+    return [value isKindOfClass:NSString.class] ? value : nil;
 }
 
-// Reset cursors to system default
-void ResetCursorsToDefault(void) {
-    // Use the same function as main app
-    resetAllCursors();
+void MCWorkerSyncSelection(void) {
+    // MCSetDefault notifies as soon as the value is set. A different process
+    // can receive that notification before cfprefsd sees the final selection.
+    CFPreferencesSynchronize((__bridge CFStringRef)kMCDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+        CFSTR("com.sdmj76.Mousecape.preferencesChanged"), NULL, NULL, true);
 }
 
-bool ApplyCapeAtPathReapply(const char* path) {
-    if (!path) {
-        return false;
-    }
-
-    NSString *capePath = [NSString stringWithUTF8String:path];
-    if (!capePath) {
-        return false;
-    }
-
-    return applyCapeAtPathReapply(capePath);
+NSString *MCWorkerPrepareIPC(void) {
+    // A verified registration function belongs to one process only. Keep the
+    // live probe off the main thread even in the short-lived worker.
+    __block NSString *status;
+    dispatch_group_t group = dispatch_group_create();
+    dispatch_group_async(group, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        status = MCIPCRegistrationStatus(NO);
+    });
+    dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+    return status;
 }
 
-bool ApplyCapeAtPath(const char* path) {
-    if (!path) {
-        return false;
-    }
-
-    NSString *capePath = [NSString stringWithUTF8String:path];
-    if (!capePath) {
-        return false;
-    }
-
-    return applyCapeAtPath(capePath);
+BOOL MCWorkerApplyCape(NSData *data, BOOL reapply, bool *didReset) {
+    *didReset = false;
+    // Reuse the exact bytes inspected before the worker received permission
+    // to commit. Avoid a second full file read and Swift dictionary bridging.
+    NSDictionary *cape = [NSPropertyListSerialization propertyListWithData:data
+        options:NSPropertyListImmutable format:NULL error:NULL];
+    if (![cape isKindOfClass:NSDictionary.class]) return NO;
+    NSDictionary *cursors = cape[MCCursorDictionaryCursorsKey];
+    NSString *identifier = cape[MCCursorDictionaryIdentifierKey];
+    if (![cursors isKindOfClass:NSDictionary.class] || !cursors.count ||
+        ![identifier isKindOfClass:NSString.class] || !identifier.length ||
+        [identifier containsString:@"/"]) return NO;
+    return reapply ? applyCapeReapply(cape) : MCApplyCapeReportingReset(cape, didReset);
 }
