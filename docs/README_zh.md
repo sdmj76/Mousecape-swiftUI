@@ -75,7 +75,7 @@
 
 ### 应用第一个光标主题
 
-1. 从 [Kiriko.cape](../Example/Kiriko.cape)、[Splatoon3.cape](../Example/Splatoon3.cape) 和 [SideOrder.cape](../Example/SideOrder.cape) 中任选一个主题下载。如果打开的是 GitHub 文件页，点击右上角的下载按钮。
+1. 从 [Kiriko.capez](../Example/Kiriko.capez)、[Splatoon3.capez](../Example/Splatoon3.capez) 和 [SideOrder.capez](../Example/SideOrder.capez) 中任选一个主题下载。如果打开的是 GitHub 文件页，点击右上角的下载按钮。
 2. 双击 `.cape` 或 `.capez` 文件，或将它拖到 Mousecape 主页。也可以选择 **文件 > 导入 Cape...**（⌘I）。
 3. 选中导入的主题，点击右上角的对勾（**应用**）。
 4. **务必在「设置 > 通用」中开启「开机自动应用」**。否则，重启 Mac 后需要手动重新应用主题。
@@ -93,7 +93,7 @@ Kiriko 由 [ArakiCC](https://space.bilibili.com/14913641) 制作，采用 CC BY-
 
 批量导入多个文件或文件夹时，Mousecape 会汇总成功和失败的项目，并可随时通过 **文件 > 查看上次导入结果…** 重新查看。
 
-有些光标包（如 [Splatoon 3 和 Side Order 的 Windows 压缩包](../Example/Windows/Splatoon%203%20and%20Side%20Order.zip)）不含 `.inf` 文件，可以在[编辑器](#进阶功能)中逐个添加 `.cur` 或 `.ani` 文件。要直接导入这两套主题，请使用上方的 `.cape` 文件。
+有些光标包（如 [Splatoon 3 和 Side Order 的 Windows 压缩包](../Example/Windows/Splatoon%203%20and%20Side%20Order.zip)）不含 `.inf` 文件，可以在[编辑器](#进阶功能)中逐个添加 `.cur` 或 `.ani` 文件。要直接导入这两套主题，请使用上方的 `.capez` 文件。
 
 </details>
 

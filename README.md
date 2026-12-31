@@ -75,7 +75,7 @@ Mousecape runs on Intel and Apple silicon Macs with **macOS 14 or later**.
 
 ### Apply your first theme
 
-1. Download [Kiriko.cape](Example/Kiriko.cape), [Splatoon3.cape](Example/Splatoon3.cape) or [SideOrder.cape](Example/SideOrder.cape). If GitHub shows a file page, click the download button at the top right.
+1. Download [Kiriko.capez](Example/Kiriko.capez), [Splatoon3.capez](Example/Splatoon3.capez) or [SideOrder.capez](Example/SideOrder.capez). If GitHub shows a file page, click the download button at the top right.
 2. Double-click the `.cape` or `.capez` file, drag it onto the Mousecape home screen or choose **File > Import Cape...** (⌘I).
 3. Select the imported theme and click the checkmark (**Apply**) at the top right.
 4. **Turn on Apply at Login in Settings > General** to keep your theme after a restart. Otherwise, you will need to reapply the theme manually after restarting your Mac.
@@ -93,7 +93,7 @@ To switch back, choose **File > Reset System Cursor** in Mousecape.
 
 When importing multiple files or folders, Mousecape shows a summary of succeeded and failed items. You can reopen it anytime from **File > Last Import Results…**.
 
-Packs such as the [Splatoon 3 and Side Order ZIP](Example/Windows/Splatoon%203%20and%20Side%20Order.zip) have no `.inf` file. Use the `.cape` files above for the full themes, or add individual `.cur` and `.ani` files in the [editor](#advanced-features).
+Packs such as the [Splatoon 3 and Side Order ZIP](Example/Windows/Splatoon%203%20and%20Side%20Order.zip) have no `.inf` file. Use the `.capez` files above for the full themes, or add individual `.cur` and `.ani` files in the [editor](#advanced-features).
 
 </details>
 
